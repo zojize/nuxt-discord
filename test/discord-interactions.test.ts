@@ -1,7 +1,9 @@
 import type { ApplicationCommandOptionChoiceData, Interaction } from 'discord.js'
 import type { SlashCommandReturnType, SlashCommandRuntime } from '../src/types'
+import { Buffer } from 'node:buffer'
+import { Readable } from 'node:stream'
 import { inspect } from 'node:util'
-import { ApplicationCommandOptionType, ApplicationCommandType, Attachment, AutocompleteInteraction, ButtonInteraction, ChatInputCommandInteraction, Client, ComponentType, EmbedBuilder, Events, InteractionResponseType, InteractionType, MessageFlags, ModalSubmitInteraction, SnowflakeUtil, UserContextMenuCommandInteraction } from 'discord.js'
+import { ApplicationCommandOptionType, ApplicationCommandType, Attachment, AutocompleteInteraction, ButtonInteraction, ChatInputCommandInteraction, Client, ComponentType, EmbedBuilder, Events, InteractionCallbackResponse, InteractionResponse, InteractionResponseType, InteractionType, MessageFlags, MessagePayload, ModalSubmitInteraction, SnowflakeUtil, UserContextMenuCommandInteraction } from 'discord.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, ref } from 'vue'
 import { DiscordClient } from '../src/runtime/server/utils/client'
@@ -119,6 +121,128 @@ describe('discord gateway interaction contracts', () => {
     finally {
       vi.unstubAllGlobals()
     }
+  })
+
+  it.each([false, true])('acknowledges before reading a slow attachment (private: %s)', async (ephemeral) => {
+    vi.useFakeTimers()
+    const release = Promise.withResolvers<void>()
+    const bytes = Buffer.from('slow upload')
+    const stream = Readable.from((async function* () {
+      await release.promise
+      yield bytes
+    })())
+    const name = 'delayed.txt'
+    const attachment = ref({ attachment: stream as Readable | Buffer, name })
+    const content = ref('first')
+    const builder = ephemeral ? reply.ephemeral : reply
+    bot.addSlashCommand({ ...command, defer: 'public', execute: () => builder.file(attachment).send(content) })
+    const interaction = incoming(ChatInputCommandInteraction, InteractionType.ApplicationCommand)
+    const run = bot.dispatchInteraction(interaction)
+    try {
+      await vi.advanceTimersByTimeAsync(3500)
+      expect(sdk.rest.post).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({
+        body: { type: InteractionResponseType.DeferredChannelMessageWithSource, data: { flags: ephemeral ? MessageFlags.Ephemeral : 0 } },
+      }))
+      expect(sdk.rest.patch).not.toHaveBeenCalled()
+    }
+    finally {
+      release.resolve()
+    }
+    const result = await run
+    expect(result.status).toBe('ok')
+    expect(sdk.rest.patch).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/messages/%40original'), expect.objectContaining({
+      body: expect.objectContaining({ content: 'first' }),
+      files: [expect.objectContaining({ data: bytes, name })],
+    }))
+    content.value = 'updated'
+    attachment.value = { attachment: Buffer.from('new bytes'), name: 'updated.txt' }
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sdk.rest.patch).toHaveBeenLastCalledWith(expect.stringContaining('/messages/%40original'), expect.objectContaining({
+      body: expect.objectContaining({ content: 'updated' }),
+      files: [expect.objectContaining({ name: 'updated.txt', data: Buffer.from('new bytes') })],
+    }))
+    expect(sdk.rest.post).toHaveBeenCalledOnce()
+    result.dispose()
+  })
+
+  it('preserves an already resolved stream and the direct discord.js reply handle', async () => {
+    const interaction = incoming(ChatInputCommandInteraction, InteractionType.ApplicationCommand)
+    const bytes = Buffer.from('resolved once')
+    const payload = await MessagePayload.create(interaction, { files: [{ attachment: Readable.from([bytes]), name: 'note.txt' }] }).resolveFiles()
+    let response
+    bot.addSlashCommand({
+      ...command,
+      defer: 'private',
+      async execute() {
+        response = await interaction.reply(payload)
+      },
+    })
+    const result = await bot.dispatchInteraction(interaction)
+    expect(result.status).toBe('ok')
+    expect(response).toBeInstanceOf(InteractionResponse)
+    expect(interaction.ephemeral).toBe(true)
+    expect(sdk.rest.post).toHaveBeenCalledOnce()
+    expect(sdk.rest.patch).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/messages/%40original'), expect.objectContaining({
+      files: [expect.objectContaining({ data: bytes, name: 'note.txt' })],
+    }))
+    result.dispose()
+  })
+
+  it('reuses the buffered bytes if the timer already deferred a direct file reply', async () => {
+    vi.useFakeTimers()
+    const gate = Promise.withResolvers<void>()
+    const interaction = incoming(ChatInputCommandInteraction, InteractionType.ApplicationCommand)
+    const bytes = Buffer.from('buffered upload')
+    const payload = await MessagePayload.create(interaction, { files: [Readable.from([bytes])] }).resolveFiles()
+    bot.addSlashCommand({
+      ...command,
+      defer: 'public',
+      async execute() {
+        await gate.promise
+        await interaction.reply(payload)
+      },
+    })
+    const run = bot.dispatchInteraction(interaction)
+    await vi.advanceTimersByTimeAsync(2100)
+    expect(interaction.deferred).toBe(true)
+    gate.resolve()
+    const result = await run
+    expect(result.status).toBe('ok')
+    expect(sdk.rest.post).toHaveBeenCalledOnce()
+    expect(sdk.rest.patch).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/messages/%40original'), expect.objectContaining({
+      files: [expect.objectContaining({ data: bytes })],
+    }))
+    result.dispose()
+  })
+
+  it('preserves an explicit discord.js initial callback response for an attachment', async () => {
+    const interaction = incoming(ChatInputCommandInteraction, InteractionType.ApplicationCommand)
+    vi.mocked(sdk.rest.post).mockResolvedValue({ interaction: { id: interaction.id, type: InteractionType.ApplicationCommand } })
+    let response
+    bot.addSlashCommand({
+      ...command,
+      defer: 'public',
+      async execute() {
+        response = await interaction.reply({ files: [Buffer.from('inline')], withResponse: true })
+      },
+    })
+    const result = await bot.dispatchInteraction(interaction)
+    expect(result.status).toBe('ok')
+    expect(response).toBeInstanceOf(InteractionCallbackResponse)
+    expect(sdk.rest.patch).not.toHaveBeenCalled()
+    result.dispose()
+  })
+
+  it('leaves the initial file callback under manual control when the command opts out', async () => {
+    bot.addSlashCommand({ ...command, defer: 'manual', execute: () => reply.file(Buffer.from('inline')).send('hello') })
+    const result = await bot.dispatchInteraction(incoming(ChatInputCommandInteraction, InteractionType.ApplicationCommand))
+    expect(result.status).toBe('ok')
+    expect(sdk.rest.post).toHaveBeenCalledExactlyOnceWith(expect.any(String), expect.objectContaining({
+      body: { type: InteractionResponseType.ChannelMessageWithSource, data: expect.objectContaining({ content: 'hello' }) },
+      files: [expect.objectContaining({ data: Buffer.from('inline') })],
+    }))
+    expect(sdk.rest.patch).not.toHaveBeenCalled()
+    result.dispose()
   })
 
   it('retains supported reply fields when discord.js serializes the callback', async () => {

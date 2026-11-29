@@ -10,16 +10,16 @@ interface AutomaticDefer {
   policy?: DeferPolicy
   pending: Promise<unknown>
 }
-const privateByDefault = new WeakSet<ReplyInteraction>()
+const policies = new WeakMap<ReplyInteraction, DeferPolicy>()
 const automatic = new WeakMap<ReplyInteraction, AutomaticDefer>()
 
 // The gateway requires acknowledgement within three seconds. Leave headroom
 // for the HTTP request while letting fast handlers choose their own response.
 export function scheduleAcknowledgement(interaction: ReplyInteraction, policy?: DeferPolicy, allowTimer = true) {
+  if (policy)
+    policies.set(interaction, policy)
   if (policy === 'manual')
     return () => {}
-  if (policy === 'private')
-    privateByDefault.add(interaction)
   const elapsed = Date.now() - (interaction.createdTimestamp ?? Date.now())
   const originalDefer = interaction.deferReply
   const restoreMethods: Array<() => void> = []
@@ -52,13 +52,19 @@ export function scheduleAcknowledgement(interaction: ReplyInteraction, policy?: 
       value(this: ReplyInteraction, ...args: unknown[]) {
         cancel()
         const ack = automatic.get(this)
-        if (method === 'reply' && (ack || policy === 'private')) {
+        if (method === 'reply') {
           const payload = args[0] as string | MessagePayload | InteractionReplyOptions
-          const options = typeof payload === 'string' ? { content: payload } : payload instanceof MessagePayload ? payload.options : payload
-          const opts = options as InteractionReplyOptions
+          const options = (typeof payload === 'string' ? { content: payload } : payload instanceof MessagePayload ? payload.options : payload) as InteractionReplyOptions
+          const opts = policy === 'private' ? withPrivateFlag(options) : options
+          const source = payload instanceof MessagePayload ? payload : undefined
           if (ack)
-            return interactionSender(this).send(opts)
-          return Reflect.apply(original, this, [withPrivateFlag(opts)])
+            return interactionSender(this, source).send(opts)
+          if (!this.deferred && !this.replied && canDeferFiles(opts)) {
+            return sendInitialFiles(this, opts, source)
+              .then(({ response, message }) => opts.fetchReply ? message : response)
+          }
+          if (policy === 'private')
+            return Reflect.apply(original, this, [opts])
         }
         if (method === 'deferReply') {
           const opts = (args[0] ?? {}) as InteractionDeferReplyOptions
@@ -107,21 +113,47 @@ function editOptions(options: InteractionReplyOptions): InteractionEditReplyOpti
   return { ...editable, flags: writable as InteractionEditReplyOptions['flags'] }
 }
 
+// These options need the original message-creation callback and cannot be represented by an edit.
+function canDeferFiles(opts: InteractionReplyOptions) {
+  return opts.files?.length && !opts.withResponse && !opts.tts
+    && !new MessageFlagsBitField(opts.flags as MessageFlagsResolvable).any(MessageFlags.SuppressNotifications | MessageFlags.IsVoiceMessage)
+}
+
+function withResolvedFiles<T extends InteractionEditReplyOptions | InteractionReplyOptions>(interaction: ReplyInteraction, opts: T, source?: MessagePayload): T | MessagePayload {
+  if (!source?.files)
+    return opts
+  // A resolved MessagePayload may contain a stream that has already been consumed.
+  const payload = MessagePayload.create(interaction.webhook, opts)
+  payload.files = source.files
+  return payload
+}
+
+async function sendInitialFiles(interaction: ReplyInteraction, opts: InteractionReplyOptions, source?: MessagePayload) {
+  const response = await interaction.deferReply(isPrivate(opts) ? { flags: MessageFlags.Ephemeral } : {})
+  const message = await interaction.editReply(withResolvedFiles(interaction, editOptions(opts), source))
+  return { response, message }
+}
+
 export function wasAutomaticallyDeferred(interaction: ReplyInteraction) {
   return automatic.has(interaction)
 }
 
-export function interactionSender(interaction: ReplyInteraction): Omit<MessageSenderConfig, 'send'> & { send: (opts: InteractionReplyOptions | MessageCreateOptions) => Promise<SentMessage> } {
+export function interactionSender(interaction: ReplyInteraction, source?: MessagePayload): Omit<MessageSenderConfig, 'send'> & { send: (opts: InteractionReplyOptions | MessageCreateOptions) => Promise<SentMessage> } {
   let method: 'followUp' | 'editReply' | 'reply'
   return {
     async send(options) {
       let opts = options as InteractionReplyOptions
-      if (!interaction.replied && privateByDefault.has(interaction) && !isPrivate(opts))
+      const policy = policies.get(interaction)
+      if (!interaction.replied && policy === 'private' && !isPrivate(opts))
         opts = withPrivateFlag(opts)
       const ack = automatic.get(interaction)
       if (ack)
         await ack.pending
       method = interaction.replied ? 'followUp' : interaction.deferred ? 'editReply' : 'reply'
+      if (method === 'reply' && policy !== 'manual' && canDeferFiles(opts)) {
+        method = 'editReply'
+        return (await sendInitialFiles(interaction, opts)).message
+      }
       if (method === 'editReply') {
         const explicitlyPrivate = isPrivate(opts)
         const originalPrivate = ack ? ack.policy !== 'public' : interaction.ephemeral
@@ -131,13 +163,13 @@ export function interactionSender(interaction: ReplyInteraction): Omit<MessageSe
           || (ack && explicitlyPrivate !== originalPrivate)) {
           await interaction.editReply({ content: 'Preparing reply…' })
           method = 'followUp'
-          const message = await interaction.followUp(opts)
+          const message = await interaction.followUp(withResolvedFiles(interaction, opts, source))
           await interaction.deleteReply().catch(error => logDiscordFailure('Could not remove acknowledgement:', error))
           return message
         }
-        return interaction.editReply(editOptions(opts))
+        return interaction.editReply(withResolvedFiles(interaction, editOptions(opts), source))
       }
-      return interaction[method](opts) as Promise<SentMessage>
+      return interaction[method](withResolvedFiles(interaction, opts, source)) as Promise<SentMessage>
     },
     edit(msg, options: MessageCreateOptions) {
       const opts = editOptions(options as InteractionReplyOptions)

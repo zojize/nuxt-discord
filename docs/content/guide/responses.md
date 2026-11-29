@@ -26,7 +26,7 @@ export default () => reply.ephemeral('Only you can see this')
 
 ### Asynchronous commands
 
-Fast async commands send their result directly. With the default settings, a command still working about 1.8 seconds after the interaction began gets a private acknowledgement. A private result edits that response. A public result is sent as a public follow-up and the temporary acknowledgement is removed. Later reactive edits target the message containing the result.
+Fast text replies send their result directly. With the default settings, a command still working about 1.8 seconds after the interaction began gets a private acknowledgement. A private result edits that response. A public result is sent as a public follow-up and the temporary acknowledgement is removed. Later reactive edits target the message containing the result.
 
 A command can declare its policy before it starts. This example makes the initial result private, including when the lookup finishes immediately. The private policy also applies to direct calls to `interaction.reply()` and `interaction.deferReply()`.
 
@@ -41,7 +41,9 @@ Use `defer: 'public'` for a command with a public loading indicator. An explicit
 
 ## Files
 
-Attach files to the response:
+The first file reply acknowledges Discord before reading or uploading the files, then edits the original message. Use `reply.ephemeral.file(...)` for a private upload.
+
+With `defer: 'manual'`, call `await interaction.deferReply()` yourself before a slow upload. A reply requesting the original callback (`withResponse: true`), text-to-speech, silent delivery, or a voice message uses Discord’s initial message callback and must reach Discord within three seconds.
 
 ```ts
 export default () => reply.file('hello.txt').send('Here is your file')
