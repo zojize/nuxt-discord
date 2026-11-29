@@ -15,6 +15,10 @@ export default defineNitroPlugin(async (nitro) => {
     return
 
   const runtimeConfig = useRuntimeConfig()
+  // A reference-only server can serve its catalog without bot credentials.
+  if (!runtimeConfig.discord.autoStart && (!process.env.DISCORD_TOKEN || !process.env.DISCORD_CLIENT_ID))
+    return
+
   let closed = false
   function fail(message: string, error?: unknown) {
     logDiscordFailure(message, error)

@@ -3,9 +3,9 @@ import type { CommandSourceContext } from '../../src/utils/collect'
 import { spawnSync } from 'node:child_process'
 import { relative, resolve } from 'node:path'
 import { addTemplate, createResolver, defineNuxtModule, useLogger } from '@nuxt/kit'
-import { ApplicationCommandOptionType } from 'discord.js'
 import collectSlashCommands from '../../src/utils/collect'
 import collectContextMenus from '../../src/utils/collectContextMenus'
+import { projectReference } from '../../src/utils/reference'
 
 type Command = SlashCommand | SlashCommandSubcommand | SlashCommandSubcommandGroup
 
@@ -29,37 +29,29 @@ export default defineNuxtModule({
         collectSlashCommands(ctx)
         collectContextMenus(ctx)
 
-        function describe(command: Command, name: string) {
-          return {
-            name,
-            description: command.description,
-            source: relative(root, command.path).split('\\').join('/'),
-            options: command.options.map(option => ({
-              name: option.name,
-              description: option.description,
-              type: option.type,
-              required: option.required,
-              hasAutocomplete: option.hasAutocomplete,
-              typeName: ApplicationCommandOptionType[option.type],
-              min: 'min' in option ? option.min : undefined,
-              max: 'max' in option ? option.max : undefined,
-              choices: 'choices' in option ? option.choices : undefined,
-              minLength: 'minLength' in option ? option.minLength : undefined,
-              maxLength: 'maxLength' in option ? option.maxLength : undefined,
-            })),
-            middleware: command.middleware ?? [],
+        const sources = new Map<string, Command>()
+        function collectSources(commands: Command[], prefix = '') {
+          for (const command of commands) {
+            const name = prefix + command.name
+            if (command.subcommands.length)
+              collectSources(command.subcommands, `${name} `)
+            else
+              sources.set(name, command)
           }
         }
-        function flatten(commands: Command[], prefix = ''): ReturnType<typeof describe>[] {
-          return commands.flatMap((command) => {
-            const name = prefix + command.name
-            return command.subcommands.length ? flatten(command.subcommands, `${name} `) : [describe(command, name)]
-          })
-        }
+        collectSources(ctx.slashCommands)
+        const reference = projectReference(ctx.slashCommands, ctx.contextMenus, 'public')
         return JSON.stringify({
+          ...reference,
           revision,
-          commands: flatten(ctx.slashCommands).toSorted((a, b) => a.name.localeCompare(b.name)),
-          menus: ctx.contextMenus.map(({ name, type }) => ({ name, type })).toSorted((a, b) => a.name.localeCompare(b.name)),
+          commands: reference.commands.map((command) => {
+            const source = sources.get(command.name)!
+            return {
+              ...command,
+              source: relative(root, source.path).split('\\').join('/'),
+              options: command.options.map((option, i) => ({ ...option, typeName: option.type, type: source.options[i]!.type })),
+            }
+          }),
         })
       },
     })

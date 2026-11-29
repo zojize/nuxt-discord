@@ -1,6 +1,8 @@
 import type { ModuleDependencies } from 'nuxt/schema'
 import type { NuxtDiscordOptions } from './types'
-import { addImports, addServerHandler, addServerImportsDir, addServerPlugin, addServerScanDir, defineNuxtModule, extendRouteRules, loadNuxtModuleInstance } from '@nuxt/kit'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { addComponent, addImports, addServerHandler, addServerImportsDir, addServerPlugin, addServerScanDir, addServerTemplate, defineNuxtModule, extendRouteRules, loadNuxtModuleInstance } from '@nuxt/kit'
 import { GatewayIntentBits } from 'discord.js'
 import { createContext } from './context'
 import { prepareClient } from './utils/client'
@@ -8,6 +10,7 @@ import collectSlashCommands from './utils/collect'
 import collectContextMenus from './utils/collectContextMenus'
 import collectListeners from './utils/collectListeners'
 import { prepareHMR } from './utils/hmr'
+import { projectReference, resolveReference } from './utils/reference'
 import { prepareRuntimeConfig } from './utils/runtimeConfig'
 import { prepareTemplates } from './utils/templates'
 
@@ -54,9 +57,39 @@ export default defineNuxtModule<NuxtDiscordOptions>({
     const ctx = createContext(discordOptions, nuxt)
     const development = nuxt.options.dev || nuxt.options._prepare
     const hostedDashboard = !development && discordOptions.dashboard === true
+    const reference = resolveReference(discordOptions.reference)
+    const liveReferenceFile = reference && nuxt.options.dev && discordOptions.watch.enabled
+      ? join(nuxt.options.buildDir, 'discord', 'hmr', 'reference.json')
+      : undefined
+
+    if (reference) {
+      addImports({ name: 'useDiscordCommandReference', from: ctx.resolve.module('runtime/client/useDiscordCommandReference') })
+      addComponent({ name: 'DiscordCommandReference', filePath: ctx.resolve.module('runtime/client/components/CommandReference.vue') })
+      addServerTemplate({
+        filename: 'discord/reference',
+        getContents: () => [
+          liveReferenceFile
+            ? `import { readFile } from 'node:fs/promises'; export async function getCatalog() { return JSON.parse(await readFile(${JSON.stringify(liveReferenceFile)}, 'utf8')) }`
+            : `const catalog = ${JSON.stringify(projectReference(ctx.slashCommands, ctx.contextMenus, reference.access))}; export const getCatalog = () => catalog`,
+          `export const policy = ${JSON.stringify(reference)}`,
+          `export const styles = ${JSON.stringify(readFileSync(ctx.resolve.module('runtime/client/reference.css'), 'utf8'))}`,
+        ].join('\n'),
+      })
+      const routes = [{ route: '/api/discord/reference', handler: 'catalog' }]
+      if (reference.page)
+        routes.push({ route: '/commands', handler: 'document' })
+      if (reference.access !== 'public') {
+        for (const action of ['login', 'callback', 'logout'])
+          routes.push({ route: `/__discord-reference/${action}`, handler: 'oauth' })
+      }
+      for (const { route, handler } of routes) {
+        addServerHandler({ route, method: route.endsWith('/logout') ? 'post' : 'get', handler: ctx.resolve.module(`runtime/reference/${handler}`) })
+        extendRouteRules(route, { prerender: false, cache: false, isr: false, swr: false }, { override: true })
+      }
+    }
 
     if (hostedDashboard) {
-      addServerHandler({ middleware: true, handler: ctx.resolve.module('runtime/dashboard/auth') })
+      addServerHandler({ middleware: true, handler: ctx.resolve.module(reference ? 'runtime/reference/hosted' : 'runtime/dashboard/auth') })
       for (const route of ['/discord', '/discord/**', '/api/discord', '/api/discord/**'])
         extendRouteRules(route, { prerender: false, cache: false }, { override: true })
       for (const [path, method] of [
@@ -175,6 +208,6 @@ export default defineNuxtModule<NuxtDiscordOptions>({
 
     prepareTemplates(ctx)
 
-    prepareHMR(ctx)
+    prepareHMR(ctx, liveReferenceFile)
   },
 })

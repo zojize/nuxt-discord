@@ -1,0 +1,46 @@
+.discord-reference {
+  color-scheme: light dark;
+  --ref-ink: light-dark(#202527, #e7edeb);
+  --ref-muted: light-dark(#515e5a, #b0bcb7);
+  --ref-border: light-dark(#d6dfdb, #35423c);
+  --ref-accent: light-dark(#087451, #79deba);
+  color: var(--ref-ink);
+  background-color: light-dark(#fff, #141a18);
+  font: 1rem/1.55 system-ui, sans-serif;
+  max-width: 70rem;
+  margin-inline: auto;
+  padding: clamp(1.25rem, 5vw, 4rem);
+  overflow-wrap: anywhere;
+}
+.light .discord-reference { color-scheme: light; }
+.dark .discord-reference { color-scheme: dark; }
+.discord-reference h1, .discord-reference h2, .discord-reference h3, .discord-reference p,
+.discord-reference dl, .discord-reference dd, .discord-reference ul { margin: 0; }
+.discord-reference .ref-header { border-bottom: 1px solid var(--ref-border); padding-bottom: 1.5rem; margin-bottom: 2rem; }
+.discord-reference h1 { font-size: clamp(2rem, 4vw, 3rem); letter-spacing: -.045em; line-height: 1.12; font-weight: 650; }
+.discord-reference h2 { font-size: 1.25rem; font-weight: 650; letter-spacing: -.025em; }
+.discord-reference h3 { font-size: 1.15rem; font-weight: 600; }
+.discord-reference :is(h2, h3) { scroll-margin-top: 5rem; }
+.discord-reference code { font: inherit; font-family: ui-monospace, monospace; }
+.discord-reference a { color: var(--ref-accent); text-underline-offset: .18em; }
+.discord-reference a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.discord-reference .ref-header > :not(h1) { margin-top: .85rem; }
+.discord-reference .ref-layout { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); gap: clamp(1.5rem, 5vw, 4rem); }
+.discord-reference .ref-nav p { font-size: .875rem; font-weight: 650; }
+.discord-reference .ref-nav ul { display: grid; gap: .15rem; list-style: none; padding: .65rem 0 0; }
+.discord-reference .ref-nav a { display: inline-block; padding-block: .25rem; min-height: 1.5rem; font-size: .875rem; text-decoration: none; }
+.discord-reference .ref-nav a:hover, .discord-reference .ref-nav a:focus-visible { text-decoration: underline; }
+.discord-reference .ref-content > section + section { margin-top: 2rem; }
+.discord-reference .ref-command { padding-block: 1.25rem; border-bottom: 1px solid var(--ref-border); }
+.discord-reference .ref-command > p { margin-top: .25rem; }
+.discord-reference dl { margin-top: 1rem; }
+.discord-reference .ref-option { border-inline-start: 2px solid var(--ref-border); padding-inline-start: 1rem; }
+.discord-reference .ref-option + .ref-option { margin-top: .85rem; }
+.discord-reference dt { font-weight: 600; }
+.discord-reference small, .discord-reference .ref-meta, .discord-reference dd { color: var(--ref-muted); }
+.discord-reference small { font: 400 .875rem/1.5 system-ui, sans-serif; margin-inline-start: .4rem; }
+.discord-reference .ref-meta { display: block; font-size: .875rem; }
+@media (max-width: 42rem) {
+  .discord-reference .ref-layout { grid-template-columns: minmax(0, 1fr); }
+  .discord-reference .ref-nav ul { display: flex; flex-wrap: wrap; gap: .15rem .9rem; }
+}

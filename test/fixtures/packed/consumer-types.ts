@@ -1,9 +1,16 @@
 import type { PublicRuntimeConfig, RuntimeConfig } from '@nuxt/schema'
 import type { NitroApp } from 'nitropack/types'
+import type { DiscordCommandReference, DiscordReferenceOptions } from 'nuxt-discord'
 import menus from 'discord/contextMenus'
 import listeners from 'discord/listeners'
 import commands from 'discord/slashCommands'
 import metadata from '#build/discord/slashCommands'
+
+export function publicCommandNames(reference: DiscordCommandReference, policy: DiscordReferenceOptions) {
+  // @ts-expect-error Source paths belong to the administrative catalog.
+  void reference.commands[0]?.path
+  return { names: reference.commands.map(command => command.name), audience: policy.access }
+}
 
 export function checkConsumer(app: NitroApp, config: RuntimeConfig, publicConfig: PublicRuntimeConfig, count: integer) {
   app.hooks.hook('discord:client:ready', (client) => {

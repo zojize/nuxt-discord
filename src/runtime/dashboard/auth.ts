@@ -2,17 +2,9 @@ import type { H3Event } from 'h3'
 import process from 'node:process'
 import { defineEventHandler, getMethod, getRequestHeader, setResponseHeader, setResponseHeaders, setResponseStatus } from 'h3'
 import { getDashboardUserId, handleDashboardOAuth } from './oauth'
+import { acceptsOrigin, configuredOrigin } from './origin'
 import { dashboardAccessFor } from './permissions'
 import { renderAccessDeniedPage, renderSignInPage } from './signin'
-
-function privateOrigin() {
-  const origin = process.env.DISCORD_DASHBOARD_ORIGIN
-  const url = origin && URL.canParse(origin) ? new URL(origin) : undefined
-  if (!url || url.origin !== origin)
-    return
-  if (url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))
-    return url
-}
 
 function rejectAccess(event: H3Event, status: 401 | 403, path: string) {
   setResponseStatus(event, status)
@@ -34,7 +26,7 @@ export default defineEventHandler(async (event) => {
     'x-content-type-options': 'nosniff',
   })
 
-  const url = privateOrigin()
+  const url = configuredOrigin(process.env.DISCORD_DASHBOARD_ORIGIN)
   const clientId = process.env.DISCORD_CLIENT_ID
   if (!url || !clientId || !/^\d+$/.test(clientId) || !process.env.DISCORD_TOKEN) {
     setResponseStatus(event, 503)
@@ -43,13 +35,7 @@ export default defineEventHandler(async (event) => {
 
   const method = getMethod(event)
   const path = event.path.split('?')[0]!
-  const requestOrigin = getRequestHeader(event, 'origin')
-  const write = !['GET', 'HEAD'].includes(method)
-  const navigation = getRequestHeader(event, 'sec-fetch-mode') === 'navigate'
-    && getRequestHeader(event, 'sec-fetch-dest') === 'document'
-  if (getRequestHeader(event, 'host')?.toLowerCase() !== url.host
-    || (getRequestHeader(event, 'sec-fetch-site') === 'cross-site' && (write || !navigation))
-    || ((write || requestOrigin !== undefined) && requestOrigin !== url.origin)) {
+  if (!acceptsOrigin(event, url)) {
     setResponseStatus(event, 403)
     return 'Forbidden'
   }

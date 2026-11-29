@@ -41,6 +41,9 @@ export interface NuxtDiscordOptions {
   /** Build the authenticated dashboard into the production Node server. */
   dashboard?: boolean
 
+  /** Publish the generated command reference. Disabled by default. */
+  reference?: false | DiscordReferenceOptions
+
   /**
    * Timeout in milliseconds before an interaction's reactive scope is disposed.
    * This cleans up watchers (reactive replies) and component collectors (buttons).
@@ -229,6 +232,7 @@ export interface SlashCommand {
   nsfw?: boolean
   /** Middleware names from @middleware JSDoc tags */
   middleware?: string[]
+  hasRuntimeMiddleware?: boolean
   /** Interaction contexts where this command is available (Guild=0, BotDM=1, PrivateChannel=2) */
   contexts?: number[]
   defaultMemberPermissions?: string | null
@@ -297,7 +301,31 @@ export interface ContextMenu {
   guilds?: true | string[]
   /** Middleware names from @middleware JSDoc tags */
   middleware?: string[]
+  hasRuntimeMiddleware?: boolean
   nameLocalizations?: LocalizationMap
+}
+
+export type DiscordReferenceOptions = { page?: boolean } & (
+  | { access: 'public' | 'private' | 'authenticated' }
+  | { access: 'members', guilds?: string[] }
+)
+
+export interface DiscordReferenceOption {
+  name: string
+  description: string
+  type: 'string' | 'integer' | 'number' | 'boolean' | 'user' | 'channel' | 'role' | 'mentionable' | 'attachment'
+  required: boolean
+  hasAutocomplete: boolean
+  choices?: { name: string, value: string | number }[]
+  min?: number
+  max?: number
+  minLength?: number
+  maxLength?: number
+}
+
+export interface DiscordCommandReference {
+  commands: { name: string, description: string, options: DiscordReferenceOption[] }[]
+  menus: { name: string, type: 'user' | 'message' }[]
 }
 
 export interface DashboardCatalog {

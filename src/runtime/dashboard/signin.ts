@@ -39,3 +39,9 @@ export function renderSignInPage(): string {
 export function renderAccessDeniedPage(): string {
   return page('This account doesn’t have dashboard access', '<form method="post" action="/__discord-auth/logout"><button class="action" type="submit">Use another Discord account</button></form>')
 }
+
+export function renderReferenceAccessPage(status: 401 | 403) {
+  return status === 401
+    ? page('Sign in to the command reference', '<a class="action" href="/__discord-reference/login">Sign in with Discord</a>')
+    : page('This account doesn’t have access to the command reference', '<form method="post" action="/__discord-reference/logout"><button class="action" type="submit">Use another Discord account</button></form>')
+}

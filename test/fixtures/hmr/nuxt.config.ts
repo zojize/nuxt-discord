@@ -6,5 +6,5 @@ export default defineNuxtConfig({
   ui: { fonts: false },
   alias: { 'pool-engine': fileURLToPath(new URL('./lib/executor.ts', import.meta.url)) },
   nitro: { virtual: { 'virtual:gacha-pool': 'export const pool = "standard"' } },
-  discord: { autoStart: false, watch: { enabled: true, hostname: '127.0.0.1', port: 0, sync: false } },
+  discord: { autoStart: false, reference: { access: 'public' }, watch: { enabled: true, hostname: '127.0.0.1', port: 0, sync: false } },
 })
