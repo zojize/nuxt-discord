@@ -41,7 +41,9 @@ Use `defer: 'public'` for a command with a public loading indicator. An explicit
 
 ## Files
 
-The first file reply acknowledges Discord before reading or uploading the files, then edits the original message. Use `reply.ephemeral.file(...)` for a private upload.
+In builds newer than `0.1.0`, the first file reply acknowledges Discord before reading or uploading the files, then edits the original message. Use `reply.ephemeral.file(...)` for a private upload.
+
+On `0.1.0`, call `await interaction.deferReply()` before a slow upload. For a private upload, pass `{ flags: MessageFlags.Ephemeral }` to `deferReply`.
 
 With `defer: 'manual'`, call `await interaction.deferReply()` yourself before a slow upload. A reply requesting the original callback (`withResponse: true`), text-to-speech, silent delivery, or a voice message uses Discord’s initial message callback and must reach Discord within three seconds.
 
