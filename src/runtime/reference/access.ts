@@ -3,9 +3,10 @@ import type { DiscordReferenceOptions } from '../../types'
 import process from 'node:process'
 import { createError, getMethod, getQuery, setResponseHeaders, setResponseStatus } from 'h3'
 import { getDiscordSession, handleDashboardOAuth } from '../dashboard/oauth'
-import { acceptsOrigin, configuredOrigin } from '../dashboard/origin'
+import { acceptsOrigin } from '../dashboard/origin'
 import { dashboardAccessFor } from '../dashboard/permissions'
 import { renderReferenceAccessPage } from '../dashboard/signin'
+import { configuredOrigin } from '../dashboard/urls'
 import { useDiscordClient } from '../server/utils/useDiscordClient'
 
 const authPaths = ['/__discord-reference/login', '/__discord-reference/callback', '/__discord-reference/logout']

@@ -10,7 +10,7 @@ import collectSlashCommands from './utils/collect'
 import collectContextMenus from './utils/collectContextMenus'
 import collectListeners from './utils/collectListeners'
 import { prepareHMR } from './utils/hmr'
-import { projectReference, resolveReference } from './utils/reference'
+import { projectReference, referenceDashboardHref, resolveReference } from './utils/reference'
 import { prepareRuntimeConfig } from './utils/runtimeConfig'
 import { prepareTemplates } from './utils/templates'
 
@@ -72,6 +72,7 @@ export default defineNuxtModule<NuxtDiscordOptions>({
             ? `import { readFile } from 'node:fs/promises'; export async function getCatalog() { return JSON.parse(await readFile(${JSON.stringify(liveReferenceFile)}, 'utf8')) }`
             : `const catalog = ${JSON.stringify(projectReference(ctx.slashCommands, ctx.contextMenus, reference.access))}; export const getCatalog = () => catalog`,
           `export const policy = ${JSON.stringify(reference)}`,
+          `export const dashboardHref = ${JSON.stringify(referenceDashboardHref(reference, hostedDashboard))}`,
           `export const styles = ${JSON.stringify(readFileSync(ctx.resolve.module('runtime/client/reference.css'), 'utf8'))}`,
         ].join('\n'),
       })

@@ -1,3 +1,5 @@
+import { dashboardCommandsPath } from './urls'
+
 function page(heading: string, action: string) {
   return `<!doctype html>
 <html lang="en">
@@ -32,8 +34,9 @@ function page(heading: string, action: string) {
 </html>`
 }
 
-export function renderSignInPage(): string {
-  return page('Sign in to the dashboard', '<a class="action" href="/__discord-auth/login">Sign in with Discord</a>')
+export function renderSignInPage(path: string): string {
+  const login = path === dashboardCommandsPath ? '/__discord-auth/login?view=commands' : '/__discord-auth/login'
+  return page('Sign in to the dashboard', `<a class="action" href="${login}">Sign in with Discord</a>`)
 }
 
 export function renderAccessDeniedPage(): string {

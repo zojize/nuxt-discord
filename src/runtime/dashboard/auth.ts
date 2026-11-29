@@ -1,10 +1,11 @@
 import type { H3Event } from 'h3'
 import process from 'node:process'
-import { defineEventHandler, getMethod, getRequestHeader, setResponseHeader, setResponseHeaders, setResponseStatus } from 'h3'
+import { defineEventHandler, getMethod, getQuery, getRequestHeader, setResponseHeader, setResponseHeaders, setResponseStatus } from 'h3'
 import { getDashboardUserId, handleDashboardOAuth } from './oauth'
-import { acceptsOrigin, configuredOrigin } from './origin'
+import { acceptsOrigin } from './origin'
 import { dashboardAccessFor } from './permissions'
 import { renderAccessDeniedPage, renderSignInPage } from './signin'
+import { configuredOrigin, dashboardCommandsPath } from './urls'
 
 function rejectAccess(event: H3Event, status: 401 | 403, path: string) {
   setResponseStatus(event, status)
@@ -12,7 +13,7 @@ function rejectAccess(event: H3Event, status: 401 | 403, path: string) {
     && getMethod(event) === 'GET' && getRequestHeader(event, 'accept')?.includes('text/html')) {
     setResponseHeader(event, 'content-type', 'text/html; charset=utf-8')
     setResponseHeader(event, 'content-security-policy', 'default-src \'none\'; style-src \'unsafe-inline\'; form-action \'self\'; base-uri \'none\'; frame-ancestors \'none\'')
-    return status === 401 ? renderSignInPage() : renderAccessDeniedPage()
+    return status === 401 ? renderSignInPage(path) : renderAccessDeniedPage()
   }
   return status === 401 ? 'Sign in to the dashboard.' : 'Forbidden'
 }
@@ -40,8 +41,10 @@ export default defineEventHandler(async (event) => {
     return 'Forbidden'
   }
 
-  if (['/__discord-auth/login', '/__discord-auth/callback', '/__discord-auth/logout'].includes(path))
-    return handleDashboardOAuth(event, url, clientId)
+  if (['/__discord-auth/login', '/__discord-auth/callback', '/__discord-auth/logout'].includes(path)) {
+    const landing = path === '/__discord-auth/login' && getQuery(event).view === 'commands' ? dashboardCommandsPath : '/discord'
+    return handleDashboardOAuth(event, url, clientId, { audience: 'dashboard', landing })
+  }
 
   const userId = getDashboardUserId(event, url)
   if (!userId)

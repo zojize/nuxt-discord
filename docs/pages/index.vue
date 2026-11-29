@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { appearanceSelect } from '../../src/runtime/client/components/appearance-select'
-import ProjectLogo from '../../src/runtime/client/components/ProjectLogo.vue'
+import ProjectLogo from '../../src/runtime/client/components/ProjectLogo'
 
 definePageMeta({ layout: false })
 useHead({ htmlAttrs: { class: 'landing-page' } })

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.1
+
+[Compare changes](https://github.com/zojize/nuxt-discord/compare/v0.2.0...v0.2.1)
+
+- The public command reference uses the dashboard’s Commands view. Select an option to read its description, requirements, and available choices. Existing links to individual commands still work.
+- Administrators can open the private Commands view from the reference and sign in with Discord. Set `discord.reference.dashboardOrigin` when the dashboard runs on a separate host or behind a private tunnel. [Command reference setup](https://zojize.github.io/nuxt-discord/guide/command-reference/)
+
 ## v0.2.0
 
 [Compare changes](https://github.com/zojize/nuxt-discord/compare/v0.1.0...v0.2.0)

@@ -62,7 +62,7 @@ Set this boolean to `true` before building to include the Discord-authenticated 
 
 ### `reference`
 
-Set the audience for the generated command guide and read-only metadata API. The default is `false`. Choose `public`, `authenticated`, `members` or `private` as the `access` property. Set `page: false` to supply your own page. [Command reference configuration](/guide/command-reference)
+Set the audience for the generated command guide and read-only metadata API. The default is `false`. Choose `public`, `authenticated`, `members` or `private` as the `access` property. Set `page: false` to supply your own page. To link the generated guide to a dashboard on another origin, set `dashboardOrigin` to the dashboard’s HTTPS or HTTP loopback origin. [Command reference configuration](/guide/command-reference)
 
 ### `guilds`
 
