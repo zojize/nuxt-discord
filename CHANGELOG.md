@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.2.0
+
+[Compare changes](https://github.com/zojize/nuxt-discord/compare/v0.1.0...v0.2.0)
+
+### Command reference
+
+- Publish a guide to your bot’s slash commands and context menus at `/commands`. Set `discord.reference.access` to `public`, `authenticated`, `members`, or `private`. The guide is off by default. [Configuration and Discord sign-in](https://zojize.github.io/nuxt-discord/guide/command-reference/)
+- Build your own guide with `useDiscordCommandReference()`, the `<DiscordCommandReference>` component, or `GET /api/discord/reference`. Set `page: false` to serve the API with your own page. Command edits update the reference during development.
+
+### Attachment replies
+
+- The framework acknowledges the first file reply before reading or uploading its attachments. Slow uploads can finish on the original message, and reactive updates can replace its files and buttons in place. Commands using the default policy can remove a manual defer added for the upload. [File replies and explicit policies](https://zojize.github.io/nuxt-discord/guide/responses/#files)
+
 ## v0.1.0
 
 [Compare changes](https://github.com/zojize/nuxt-discord/compare/v0.0.17...v0.1.0)
