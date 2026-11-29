@@ -6,6 +6,8 @@ title: Command reference
 
 Give readers a guide to your bot’s slash commands and context menus at `/commands`. The reference shows command descriptions, subcommands, argument types, choices, limits and autocomplete. It runs in the built Nuxt Node server. [Example bot reference](/example-bot)
 
+The `discord.reference` option requires a build newer than `0.1.0`. [Release notes](https://github.com/zojize/nuxt-discord/releases)
+
 ```ts
 export default defineNuxtConfig({
   modules: ['nuxt-discord'],
