@@ -168,7 +168,7 @@ describe('discord gateway interaction contracts', () => {
   it('preserves an already resolved stream and the direct discord.js reply handle', async () => {
     const interaction = incoming(ChatInputCommandInteraction, InteractionType.ApplicationCommand)
     const bytes = Buffer.from('resolved once')
-    const payload = await MessagePayload.create(interaction, { files: [{ attachment: Readable.from([bytes]), name: 'note.txt' }] }).resolveFiles()
+    const payload = await MessagePayload.create(interaction, { files: [{ attachment: Readable.from([bytes]), name: 'note.txt' }] }).resolveBody().resolveFiles()
     let response
     bot.addSlashCommand({
       ...command,
@@ -183,6 +183,7 @@ describe('discord gateway interaction contracts', () => {
     expect(interaction.ephemeral).toBe(true)
     expect(sdk.rest.post).toHaveBeenCalledOnce()
     expect(sdk.rest.patch).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('/messages/%40original'), expect.objectContaining({
+      body: expect.objectContaining({ attachments: [expect.objectContaining({ id: '0' })] }),
       files: [expect.objectContaining({ data: bytes, name: 'note.txt' })],
     }))
     result.dispose()
