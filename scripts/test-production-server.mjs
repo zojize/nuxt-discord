@@ -31,18 +31,19 @@ delete env.DISCORD_DASHBOARD_ORIGIN
 
 try {
   cpSync(source, app, { recursive: true })
-  cpSync(join(consumer, 'app.vue'), join(app, 'app.vue'))
+  writeFileSync(join(app, 'app.vue'), '<template><NuxtPage /></template>')
   buildServer(deployment, env)
   assert.deepEqual(JSON.parse(readFileSync(join(deployment, 'public/build-check'), 'utf8')), {
     prerender: true,
     discordInitialized: false,
   })
   await checkServer('ready')
+  await checkServer('reference-only')
   await checkServer('missing')
   await checkServer('rejected')
   await testGatewayResume(deployment, env)
 
-  writeFileSync(join(app, 'app.vue'), '<template><NuxtPage /></template>')
+  writeFileSync(join(app, 'app.vue'), '<template><div data-private-shell><NuxtPage /></div></template>')
   const hosted = join(deployment, 'hosted')
   buildServer(hosted, { ...env, FIXTURE_HOSTED_DASHBOARD: '1' })
   for (const path of ['discord', 'api/discord'])
@@ -83,7 +84,9 @@ async function checkServer(mode, hosted) {
     runtimeEnv.DISCORD_DASHBOARD_ORIGIN = `http://127.0.0.1:${runtimeEnv.NITRO_PORT}`
     runtimeEnv.DISCORD_DASHBOARD_PASSWORD_SHA256 = createHash('sha256').update('fixture-only').digest('hex')
   }
-  if (mode !== 'missing')
+  if (mode === 'reference-only')
+    runtimeEnv.NUXT_DISCORD_AUTO_START = 'false'
+  else if (mode !== 'missing')
     Object.assign(runtimeEnv, { DISCORD_TOKEN: 'fixture-only', DISCORD_CLIENT_ID: '100000000000000001' })
   const child = spawn(process.execPath, ['--import', join(source, 'transport.mjs'), 'server/index.mjs'], {
     cwd: hosted ?? deployment,
@@ -96,8 +99,9 @@ async function checkServer(mode, hosted) {
   const closed = once(child, 'close')
   const timeout = setTimeout(() => child.kill('SIGKILL'), 15000)
   try {
-    if (mode === 'ready') {
-      while (!log.includes('fixture reply pong') || !log.includes('Listening on ')) {
+    if (mode === 'ready' || mode === 'reference-only') {
+      const readyMarkers = mode === 'ready' ? ['fixture reply pong', 'Listening on '] : ['Listening on ']
+      while (!readyMarkers.every(marker => log.includes(marker))) {
         if (child.exitCode !== null || child.signalCode)
           assert.fail(log)
         await delay(50)
@@ -108,6 +112,12 @@ async function checkServer(mode, hosted) {
         await checkDashboard(url)
       }
       else {
+        const custom = await fetch(new URL('/commands', url))
+        assert.equal(custom.status, 200)
+        const customPage = await custom.text()
+        assert.match(customPage, /<h1>Available commands<\/h1>/)
+        assert.match(customPage, /<code>\/ping<\/code>/)
+        assert.match(customPage, /About ping/)
         const built = await fetch(new URL('/build-check', url))
         assert.equal(built.status, 200)
         assert.deepEqual(await built.json(), { prerender: true, discordInitialized: false })
@@ -116,7 +126,10 @@ async function checkServer(mode, hosted) {
       }
       child.kill('SIGTERM')
       assert.deepEqual(await closed, [0, null], log)
-      assert.match(log, /fixture gateway closed/)
+      if (mode === 'ready')
+        assert.match(log, /fixture gateway closed/)
+      else
+        assert.doesNotMatch(log, /Failed to initialize Discord client|fixture reply pong/)
     }
     else {
       const [code, signal] = await closed
@@ -142,6 +155,16 @@ async function checkDashboard(url) {
     headers: { 'content-type': 'application/json', cookie, origin },
     body: JSON.stringify({ name: 'ping' }),
   })
+  const reference = await get('/api/discord/reference')
+  assert.equal(reference.status, 200)
+  const metadata = await reference.json()
+  assert.deepEqual(metadata.commands.map(command => command.name), ['ping'])
+  assert.deepEqual(Object.keys(metadata.commands[0]).sort(), ['description', 'name', 'options'])
+  const page = await get('/commands')
+  assert.equal(page.status, 200)
+  const html = await page.text()
+  assert.match(html, /<code>\/ping<\/code>/)
+  assert.doesNotMatch(html, /data-private-shell|About ping|<script|__NUXT_DATA__/)
   const guest = await get('/discord/slash-commands', { accept: 'text/html' })
   assert.equal(guest.status, 401)
   assert.match(await guest.text(), /href="\/__discord-auth\/login"/)

@@ -4,11 +4,11 @@ title: Web Dashboard
 
 # Web Dashboard
 
-Run the Nuxt dev server and open `/discord` to manage your development bot.
+Run the Nuxt dev server and open `/discord` to manage your development bot. To share a read-only command guide with bot users, enable the [command reference](/guide/command-reference).
 
 ## Hosting a private dashboard
 
-Enable the dashboard before building your Node server. The dashboard and the bot share one process. Use a dedicated origin such as `https://bot.example.com` because sign-in protects the entire Nuxt application.
+Enable the dashboard before building your Node server. The dashboard and the bot share one process. Use a dedicated origin such as `https://bot.example.com` because dashboard sign-in protects the Nuxt application. Enabling a command reference adds dedicated reference endpoints with their own access policy.
 
 ```ts
 export default defineNuxtConfig({
@@ -18,7 +18,7 @@ export default defineNuxtConfig({
 ```
 
 1. Set `DISCORD_DASHBOARD_ORIGIN` in the running service’s environment to the origin people use in their browser. Include any non-default port. Omit paths and the trailing slash.
-2. Open your bot application in the [Discord Developer Portal](https://discord.com/developers/applications). Under **OAuth2 → Redirects**, choose **Add Redirect**, enter the exact callback URL and select **Save Changes**. Register each distinct dashboard callback once. Redeployments at the same address reuse it.
+2. Open your bot application in the [Discord Developer Portal](https://discord.com/developers/applications). In **OAuth2**, enable **Public Client** for the PKCE code exchange. Under **Redirects**, choose **Add Redirect**, enter the exact callback URL and select **Save Changes**. Register each distinct dashboard callback once. Redeployments at the same address reuse it.
 3. Start the built server with its `DISCORD_TOKEN` and `DISCORD_CLIENT_ID`. Open `/discord` on the dashboard origin and choose **Sign in with Discord**. This flow uses the `identify` scope and PKCE. The bot’s existing credentials are sufficient.
 
 | Deployment | `DISCORD_DASHBOARD_ORIGIN` | Redirect to register in Discord |

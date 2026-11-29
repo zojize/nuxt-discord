@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { createApp, defineEventHandler, toWebHandler } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getDashboardUserId, handleDashboardOAuth } from '../src/runtime/dashboard/oauth'
+import { getDashboardUserId, getDiscordSession, handleDashboardOAuth } from '../src/runtime/dashboard/oauth'
 
 const origin = new URL('https://dashboard.example')
 const clientId = '100000000000000000'
@@ -88,6 +88,31 @@ describe('discord dashboard sign-in', () => {
     expect(await (await server(new URL('https://other.example'))('/discord', session)).json()).toEqual({ userId: null })
     expect((await request('/__discord-auth/logout', session, 'POST')).headers.get('location')).toBe('/discord')
     expect(await (await request('/discord', session)).json()).toEqual({ userId: null })
+  })
+
+  it('binds a reference session to its own audience and retains only shared guild IDs', async () => {
+    const handle = toWebHandler(createApp().use(defineEventHandler(async (event) => {
+      const handled = await handleDashboardOAuth(event, origin, clientId, {
+        audience: 'reference',
+        landing: '/commands',
+        sharedGuilds: ids => ids.filter(id => id === '21'),
+      })
+      return handled ?? getDiscordSession(event, origin, 'reference')
+    })))
+    const ref = (path: string, cookie = '') => handle(new Request(new URL(path, origin), { headers: { cookie } }))
+    const start = await ref('/__discord-reference/login')
+    const authorize = new URL(start.headers.get('location')!)
+    expect(authorize.searchParams.get('scope')).toBe('identify guilds')
+    expect(authorize.searchParams.get('redirect_uri')).toBe(`${origin.origin}/__discord-reference/callback`)
+    identified()
+    provider.mockResolvedValueOnce(Response.json([{ id: '21', name: 'private server name' }, { id: '22' }]))
+    const finish = await ref(`/__discord-reference/callback?code=test&state=${authorize.searchParams.get('state')}`, cookie(start, '__Host-nuxt_discord_reference_login='))
+    expect(finish.headers.get('location')).toBe('/commands')
+    const session = cookie(finish, '__Host-nuxt_discord_reference_session=')
+    expect(await (await ref('/commands', session)).json()).toEqual({ userId, guilds: ['21'], audience: 'reference', origin: origin.origin })
+    // Even copying the opaque token to the dashboard cookie cannot change its audience.
+    expect(await (await request('/discord', session.replace('_reference_session=', '_session='))).json()).toEqual({ userId: null })
+    expect(provider.mock.calls[2]).toMatchObject(['https://discord.com/api/v10/users/@me/guilds?limit=200', { headers: { authorization: 'Bearer fake-access' } }])
   })
 
   it('requires the initiating browser and consumes a valid state before exchanging its code', async () => {

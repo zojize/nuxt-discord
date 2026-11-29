@@ -89,6 +89,7 @@ export const macros = {
     }
   },
   useMiddleware(_ctx, _node, command) {
+    command.hasRuntimeMiddleware = true
     command.middleware ??= []
     // The actual middleware references are preserved in the transform step.
     // Here we just record the presence for metadata purposes.

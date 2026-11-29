@@ -60,6 +60,10 @@ Whether to automatically connect the bot on server startup. Set to `false` if yo
 
 Set this boolean to `true` before building to include the Discord-authenticated dashboard in the production Node server. It defaults to `false`. The development dashboard is available at `/discord`. [Dashboard hosting and OAuth setup](/dashboard#hosting-a-private-dashboard)
 
+### `reference`
+
+Set the audience for the generated command guide and read-only metadata API. The default is `false`. Choose `public`, `authenticated`, `members` or `private` as the `access` property. Set `page: false` to supply your own page. [Command reference configuration](/guide/command-reference)
+
 ### `guilds`
 
 - **Type:** `string[]`
@@ -97,8 +101,9 @@ Set `watch.sync` to `false` for manual registration. Sync replaces the command l
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `DISCORD_TOKEN` | Yes | Bot token from Discord Developer Portal |
-| `DISCORD_CLIENT_ID` | Yes | Application ID from Discord Developer Portal |
+| `DISCORD_TOKEN` | Running bot, dashboard, private and member references | Bot token from Discord Developer Portal |
+| `DISCORD_CLIENT_ID` | Running bot, dashboard and authenticated references | Application ID from Discord Developer Portal |
 | `DISCORD_GUILD_ID` | No | Comma-separated guild IDs for guild commands |
 | `DISCORD_DASHBOARD_ORIGIN` | Hosted dashboard only | Browser-facing origin, for example `https://bot.example.com` |
+| `DISCORD_REFERENCE_ORIGIN` | Authenticated command reference | Browser-facing reference origin. Defaults to the dashboard origin. |
 | `DISCORD_OWNER_ID` | No | User ID checked by the `ownerOnly` command middleware. Dashboard access follows Discord application ownership and team membership. |

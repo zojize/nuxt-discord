@@ -26,6 +26,7 @@ export function processContextMenuFile(ctx: CommandSourceContext, file: string):
 
   let type: 'user' | 'message' | undefined
   let nameFromDefine: string | undefined
+  let hasRuntimeMiddleware = false
 
   // Find defineUserContextMenu or defineMessageContextMenu call
   ts.forEachChild(sourceFile, (node) => {
@@ -42,6 +43,7 @@ export function processContextMenuFile(ctx: CommandSourceContext, file: string):
 
         // Check if first arg is a string literal (the name)
         if (type && call.arguments.length > 0) {
+          hasRuntimeMiddleware = call.arguments.length >= 3
           const firstArg = call.arguments[0]!
           if (ts.isStringLiteral(firstArg)) {
             nameFromDefine = firstArg.text
@@ -77,7 +79,7 @@ export function processContextMenuFile(ctx: CommandSourceContext, file: string):
 
   const definition = sourceFile.statements.find(ts.isExportAssignment)!
   const guilds = readGuildTags(ts.getJSDocTags(definition))
-  return { name, type, path: file, ...(guilds && { guilds }), ...(middleware.length > 0 ? { middleware } : {}) }
+  return { name, type, path: file, ...(hasRuntimeMiddleware ? { hasRuntimeMiddleware: true } : {}), ...(guilds && { guilds }), ...(middleware.length > 0 ? { middleware } : {}) }
 }
 
 function getJSDocTag(sourceFile: ts.SourceFile, tagName: string): string | undefined {

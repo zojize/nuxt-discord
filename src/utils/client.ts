@@ -15,13 +15,11 @@ export function prepareClient(ctx: NuxtDiscordContext) {
       'lucide:blocks',
       'lucide:circle-x',
       'lucide:eye',
-      'lucide:gift',
       'lucide:pin',
       'lucide:plus',
       'lucide:send-horizontal',
       'lucide:shapes',
       'lucide:smile',
-      'lucide:sticker',
       'simple-icons:discord',
       'simple-icons:github',
     ]) icons.add(name)

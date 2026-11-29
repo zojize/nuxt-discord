@@ -4,7 +4,8 @@ import type { IncomingMessage } from 'node:http'
 import type { InputOptions, OutputOptions } from 'rollup'
 import type { WebSocket } from 'ws'
 import type { NuxtDiscordContext } from '../types'
-import { rm } from 'node:fs/promises'
+import { renameSync, writeFileSync } from 'node:fs'
+import { mkdir, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isIgnored, updateTemplates } from '@nuxt/kit'
@@ -13,7 +14,9 @@ import { listen } from 'listhen'
 import { rollup } from 'rollup'
 import { WebSocketServer } from 'ws'
 import collectSlashCommands from './collect'
+import collectContextMenus from './collectContextMenus'
 import { captureCommandImports, registryEntry, reuseCommandDependencies } from './commandDependencies'
+import { projectReference } from './reference'
 import { getSlashCommandTemplateContent } from './templates'
 import TransformPlugin from './transform'
 
@@ -21,11 +24,12 @@ type RollupConfig = InputOptions & {
   output: OutputOptions
 }
 
-export function prepareHMR(ctx: NuxtDiscordContext) {
+export function prepareHMR(ctx: NuxtDiscordContext, liveReferenceFile?: string) {
   const { nuxt, options } = ctx
 
   const watching = nuxt.options.dev && options.watch.enabled
   const commandsDir = ctx.resolve.root(options.dir, 'commands') + path.sep
+  const commandIdPrefix = commandsDir.split(path.sep).join('/')
   const hotDir = path.join(nuxt.options.buildDir, 'discord', 'hmr')
   let dependencies = new Set<string>()
   const updated = new Map<string, string>()
@@ -87,10 +91,21 @@ export function prepareHMR(ctx: NuxtDiscordContext) {
     let websocket: ReturnType<typeof createWebSocket>
     let listener: Listener
     const websocketOptions = options.watch || {}
+    function publishReference(snapshot: NuxtDiscordContext) {
+      if (liveReferenceFile && options.reference) {
+        const catalog = projectReference(snapshot.slashCommands, snapshot.contextMenus, options.reference.access)
+        writeFileSync(`${liveReferenceFile}.tmp`, JSON.stringify(catalog))
+        renameSync(`${liveReferenceFile}.tmp`, liveReferenceFile)
+      }
+    }
     nuxt.hook('nitro:init', async (nitro) => {
       websocket = createWebSocket()
 
       await rm(hotDir, { recursive: true, force: true })
+      if (liveReferenceFile) {
+        await mkdir(hotDir, { recursive: true })
+        publishReference(ctx)
+      }
 
       // Listen dev server
       listener = await listen(() => 'Nuxt Discord', websocketOptions)
@@ -151,12 +166,24 @@ export function prepareHMR(ctx: NuxtDiscordContext) {
           const outputDir = path.join(hotDir, String(version))
           try {
             const snapshot = { ...ctx }
+            if (liveReferenceFile) {
+              collectContextMenus(snapshot)
+              if (![...changed].some(file => file.startsWith(commandIdPrefix))) {
+                publishReference(snapshot)
+                ctx.contextMenus = snapshot.contextMenus
+                continue
+              }
+            }
             collectSlashCommands(snapshot, changed)
             const source = getSlashCommandTemplateContent(snapshot, true)
             const additions = await buildCommandUpdate(rollupConfig, source, outputDir, initial, updated, changed)
             if (initial !== dependencies || closed) {
               changed.forEach(file => dirty.add(file))
               continue
+            }
+            if (liveReferenceFile) {
+              publishReference(snapshot)
+              ctx.contextMenus = snapshot.contextMenus
             }
             ctx.slashCommands = snapshot.slashCommands
             for (const id of changed)
@@ -180,7 +207,8 @@ export function prepareHMR(ctx: NuxtDiscordContext) {
       finally { building = false }
     }
 
-    const watcher = chokidar.watch(commandsDir, { ignoreInitial: true })
+    const watched = liveReferenceFile ? [commandsDir, ctx.resolve.root(options.dir, 'context-menus')] : [commandsDir]
+    const watcher = chokidar.watch(watched, { ignoreInitial: true })
       .on('all', (event, file) => {
         if (['add', 'change', 'unlink'].includes(event) && file.endsWith('.ts')) {
           const id = path.resolve(file).split(path.sep).join('/')

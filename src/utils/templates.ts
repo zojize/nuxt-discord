@@ -89,6 +89,11 @@ export function prepareTemplates(ctx: NuxtDiscordContext) {
   addTypeTemplate({
     filename: 'discord/types.d.ts',
     getContents: () => `
+declare module 'discord/reference' {
+  export function getCatalog(): import('nuxt-discord').DiscordCommandReference | Promise<import('nuxt-discord').DiscordCommandReference>
+  export const policy: import('nuxt-discord').DiscordReferenceOptions
+  export const styles: string
+}
 declare module 'discord/catalog' {
   const catalog: import('nuxt-discord').DashboardCatalog
   export default catalog
