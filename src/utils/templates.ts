@@ -92,6 +92,7 @@ export function prepareTemplates(ctx: NuxtDiscordContext) {
 declare module 'discord/reference' {
   export function getCatalog(): import('nuxt-discord').DiscordCommandReference | Promise<import('nuxt-discord').DiscordCommandReference>
   export const policy: import('nuxt-discord').DiscordReferenceOptions
+  export const dashboardHref: string | undefined
   export const styles: string
 }
 declare module 'discord/catalog' {

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 
 // Drives the real dashboard routes against the Discord provider in transport.mjs.
-export async function signInDashboard(origin, account) {
-  const start = await fetch(new URL('/__discord-auth/login', origin), { redirect: 'manual' })
+export async function signInDashboard(origin, account, loginPath = '/__discord-auth/login', landing = '/discord') {
+  const start = await fetch(new URL(loginPath, origin), { redirect: 'manual' })
   assert.equal(start.status, 303)
   const authorize = new URL(start.headers.get('location'))
   assert.equal(authorize.href.split('?')[0], 'https://discord.com/oauth2/authorize')
@@ -13,7 +13,7 @@ export async function signInDashboard(origin, account) {
   callback.searchParams.set('state', authorize.searchParams.get('state'))
   const response = await fetch(callback, { redirect: 'manual', headers: { cookie: getCookiePair(start, 'login') } })
   assert.equal(response.status, 303)
-  assert.equal(response.headers.get('location'), '/discord')
+  assert.equal(response.headers.get('location'), landing)
   return getCookiePair(response, 'session')
 }
 

@@ -1,5 +1,6 @@
 import type { ContextMenu, DiscordCommandReference, DiscordReferenceOption, DiscordReferenceOptions, NuxtDiscordOptions, SlashCommand, SlashCommandOption, SlashCommandSubcommand, SlashCommandSubcommandGroup } from '../types'
 import { ApplicationCommandOptionType } from 'discord.js'
+import { configuredOrigin, dashboardCommandsPath } from '../runtime/dashboard/urls'
 
 export function resolveReference(options: NuxtDiscordOptions['reference']) {
   if (options === undefined || options === false)
@@ -8,18 +9,28 @@ export function resolveReference(options: NuxtDiscordOptions['reference']) {
     || (options.page !== undefined && typeof options.page !== 'boolean')) {
     throw new Error('discord.reference requires a valid access mode and an optional boolean page setting.')
   }
-  if (Object.keys(options).some(key => !['access', 'page', 'guilds'].includes(key)))
-    throw new Error('discord.reference accepts access, page and guilds.')
+  if (Object.keys(options).some(key => !['access', 'page', 'guilds', 'dashboardOrigin'].includes(key)))
+    throw new Error('discord.reference accepts access, page, guilds and dashboardOrigin.')
+  const { dashboardOrigin } = options
+  if (dashboardOrigin !== undefined && (typeof dashboardOrigin !== 'string' || !configuredOrigin(dashboardOrigin)))
+    throw new Error('discord.reference.dashboardOrigin must be an HTTPS origin or an HTTP loopback origin, with no path or trailing slash.')
+  const policy = { access: options.access, page: options.page ?? true, ...dashboardOrigin && { dashboardOrigin } }
   if (options.access === 'members') {
     if (options.guilds === undefined)
-      return { access: options.access, page: options.page ?? true }
+      return policy
     if (!Array.isArray(options.guilds) || !options.guilds.length || options.guilds.some(id => typeof id !== 'string' || !/^[1-9]\d{0,19}$/.test(id)))
       throw new Error('discord.reference.guilds requires Discord server IDs for members access.')
-    return { access: options.access, page: options.page ?? true, guilds: [...new Set(options.guilds)] }
+    return { ...policy, guilds: [...new Set(options.guilds)] }
   }
   if ('guilds' in options)
     throw new Error('discord.reference.guilds is used only with members access.')
-  return { access: options.access, page: options.page ?? true }
+  return policy
+}
+
+export function referenceDashboardHref(options: Pick<DiscordReferenceOptions, 'dashboardOrigin'>, hostedDashboard: boolean) {
+  if (options.dashboardOrigin)
+    return new URL(dashboardCommandsPath, options.dashboardOrigin).href
+  return hostedDashboard ? dashboardCommandsPath : undefined
 }
 
 type Command = SlashCommand | SlashCommandSubcommand | SlashCommandSubcommandGroup

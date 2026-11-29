@@ -39,16 +39,19 @@ describe('private dashboard origin', () => {
     expect(dashboardAccessFor).not.toHaveBeenCalled()
   })
 
-  it('shows sign-in when opening a direct browser link from another site', async () => {
+  it.each([
+    ['/discord', '/__discord-auth/login'],
+    ['/discord/slash-commands', '/__discord-auth/login?view=commands'],
+  ])('offers Discord sign-in when navigating to %s from another site', async (path, login) => {
     const headers = { 'accept': 'text/html', 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }
     // Node Fetch sets its own fetch mode. Send the actual navigation headers.
-    const page = await new Promise<string>((resolve, reject) => get(`${origin}/discord`, { headers }, async (response) => {
+    const page = await new Promise<string>((resolve, reject) => get(origin + path, { headers }, async (response) => {
       const chunks = []
       for await (const chunk of response)
         chunks.push(chunk.toString())
       resolve(chunks.join(''))
     }).on('error', reject))
-    expect(page).toContain('/__discord-auth/login')
+    expect(page).toContain(`href="${login}"`)
   })
 
   it('resolves permissions on the server and limits the session response to the access level', async () => {

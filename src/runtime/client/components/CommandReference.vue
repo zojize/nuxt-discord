@@ -12,7 +12,7 @@ defineSlots<{
 <template>
   <ReferenceContent :catalog="catalog" :title="title">
     <slot />
-    <template #command-footer="{ command }">
+    <template v-if="$slots['command-footer']" #command-footer="{ command }">
       <slot name="command-footer" :command="command" />
     </template>
   </ReferenceContent>

@@ -1,14 +1,6 @@
 import type { H3Event } from 'h3'
 import { getMethod, getRequestHeader } from 'h3'
 
-export function configuredOrigin(origin?: string) {
-  const url = origin && URL.canParse(origin) ? new URL(origin) : undefined
-  if (!url || url.origin !== origin)
-    return
-  if (url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)))
-    return url
-}
-
 export function acceptsOrigin(event: H3Event, url: URL) {
   const method = getMethod(event)
   const requestOrigin = getRequestHeader(event, 'origin')

@@ -1,88 +1,54 @@
 import type { PropType } from 'vue'
-import type { DiscordCommandReference, DiscordReferenceOption } from '../../../types'
+import type { DiscordCommandReference } from '../../../types'
 import { defineComponent, h } from 'vue'
-
-function commandId(name: string) {
-  return `command-${name.replaceAll(' ', '/')}`
-}
-
-function optionRow(option: DiscordReferenceOption) {
-  const limits = []
-  if (option.min !== undefined)
-    limits.push(`Minimum ${option.min}`)
-  if (option.max !== undefined)
-    limits.push(`Maximum ${option.max}`)
-  if (option.minLength !== undefined)
-    limits.push(`Minimum length ${option.minLength}`)
-  if (option.maxLength !== undefined)
-    limits.push(`Maximum length ${option.maxLength}`)
-  if (option.hasAutocomplete)
-    limits.push('Autocomplete')
-
-  return h('div', { key: option.name, class: 'ref-option' }, [
-    h('dt', [
-      h('code', option.name),
-      ' ',
-      h('small', `${option.type} · ${option.required ? 'Required' : 'Optional'}`),
-    ]),
-    h('dd', [
-      option.description,
-      limits.length ? h('span', { class: 'ref-meta' }, limits.join(' · ')) : null,
-      option.choices?.length
-        ? h('span', { class: 'ref-meta' }, `Choices · ${option.choices.map(choice => choice.name).join(', ')}`)
-        : null,
-    ]),
-  ])
-}
+import CommandCard from './CommandCard'
+import CommandsHeading from './CommandsHeading'
+import DashboardHeader from './DashboardHeader'
 
 export default defineComponent({
   name: 'DiscordReferenceContent',
   props: {
     catalog: { type: Object as PropType<DiscordCommandReference>, required: true },
-    title: { type: String, default: 'Command reference' },
+    title: String,
+    standalone: Boolean,
   },
   setup(props, { slots }) {
-    function navigation() {
-      const links = props.catalog.commands.map(cmd =>
-        h('li', { key: cmd.name }, [h('a', { href: `#${encodeURIComponent(commandId(cmd.name))}` }, [h('code', `/${cmd.name}`)])]),
-      )
-      if (props.catalog.menus.length)
-        links.push(h('li', { key: 'context-menus-link' }, [h('a', { href: '#context-menus' }, 'Context menus')]))
-      return h('nav', { 'class': 'ref-nav', 'aria-label': 'On this page' }, [h('p', 'On this page'), h('ul', links)])
-    }
-
-    function commandSection(cmd: DiscordCommandReference['commands'][number]) {
-      return h('section', { key: cmd.name, class: 'ref-command' }, [
-        h('h3', { id: commandId(cmd.name) }, [h('code', `/${cmd.name}`)]),
-        h('p', cmd.description),
-        cmd.options.length ? h('dl', cmd.options.map(optionRow)) : null,
-        slots['command-footer']?.({ command: cmd }),
-      ])
+    function commandCard(command: DiscordCommandReference['commands'][number]) {
+      const footer = slots['command-footer']
+      return h(CommandCard, { key: command.name, command, anchor: `command-${command.name.replaceAll(' ', '/')}` }, footer && { footer: () => footer({ command }) })
     }
 
     function menuSection() {
-      return h('section', [
-        h('h2', { id: 'context-menus' }, 'Context menus'),
-        h('dl', props.catalog.menus.map(menu => h('div', { key: `${menu.type}:${menu.name}`, class: 'ref-option' }, [
+      return h('section', { class: 'nd-menus', id: 'context-menus' }, [
+        h('h2', 'Context Menus'),
+        h('dl', props.catalog.menus.map(menu => h('div', { key: `${menu.type}:${menu.name}`, class: 'nd-command-card nd-menu' }, [
           h('dt', menu.name),
           h('dd', `Open the Apps menu on a ${menu.type}.`),
         ]))),
       ])
     }
 
-    return () => h('article', { class: 'discord-reference' }, [
-      h('header', { class: 'ref-header' }, [h('h1', props.title), slots.default?.()]),
-      props.catalog.commands.length || props.catalog.menus.length
-        ? h('div', { class: 'ref-layout' }, [
-            navigation(),
-            h('div', { class: 'ref-content' }, [
-              props.catalog.commands.length
-                ? h('section', [h('h2', 'Slash commands'), ...props.catalog.commands.map(commandSection)])
-                : null,
-              props.catalog.menus.length ? menuSection() : null,
-            ]),
+    return () => {
+      const { catalog, standalone } = props
+      const items = [{ label: 'Commands', href: '#discord-main', active: true }]
+      if (catalog.menus.length)
+        items.push({ label: 'Context Menus', href: '#context-menus', active: false })
+
+      const content = [
+        h(CommandsHeading, { title: props.title ?? (standalone ? 'Slash Commands' : 'Command reference'), count: catalog.commands.length }),
+        !standalone && slots.default?.(),
+        h('hr', { class: 'nd-divider' }),
+        ...catalog.commands.map(commandCard),
+        !catalog.commands.length && h('p', { class: 'nd-empty' }, 'No commands yet'),
+        catalog.menus.length ? menuSection() : null,
+      ]
+
+      return standalone
+        ? h('div', { class: 'nd-reference-page' }, [
+            h(DashboardHeader, { home: '#discord-main', items }, { default: () => [slots['admin-entry']?.(), slots.default?.()] }),
+            h('main', { id: 'discord-main', class: 'discord-reference', tabindex: -1 }, content),
           ])
-        : h('p', 'No commands or context menus are listed.'),
-    ])
+        : h('article', { class: 'discord-reference' }, content)
+    }
   },
 })

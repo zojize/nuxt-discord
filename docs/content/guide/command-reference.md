@@ -19,6 +19,26 @@ export default defineNuxtConfig({
 
 If a separate Node deployment only serves the reference, set `discord.autoStart: false` in that build. Public and Discord-account-only references can run there without a bot token. The always-on bot can continue running on its own server.
 
+## Link to the dashboard
+
+Starting in `0.2.1`, **Admin sign-in** opens the dashboard’s **Slash Commands** page when the same site hosts both. Discord sign-in grants the bot owner and application team members their usual [dashboard permissions](/dashboard).
+
+When the dashboard uses a different origin, set `dashboardOrigin` in the reference build. Use the dashboard address the administrator opens in their browser, including the forwarded port for an SSH tunnel.
+
+```ts
+export default defineNuxtConfig({
+  discord: {
+    autoStart: false,
+    reference: {
+      access: 'public',
+      dashboardOrigin: 'http://localhost:3435',
+    },
+  },
+})
+```
+
+Use an HTTPS origin or an HTTP loopback origin without a trailing slash. For a tunnel, connect it before choosing **Admin sign-in**. Register the dashboard callback on that origin (`http://localhost:3435/__discord-auth/callback` in this example). A reference-only site without `dashboardOrigin` omits the link.
+
 ## Choose who can read it
 
 | `discord.reference` | Readers |
@@ -65,7 +85,7 @@ commands.example.com {
 }
 ```
 
-Public access needs only the first two paths. Keep the administrator’s existing tunnel and `DISCORD_DASHBOARD_ORIGIN` for bot management.
+Public access needs only the first two paths. Set `reference.dashboardOrigin` to the administrator’s tunnel origin and use the same value for the server’s `DISCORD_DASHBOARD_ORIGIN`.
 
 ## Build a custom page
 

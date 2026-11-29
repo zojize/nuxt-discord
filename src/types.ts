@@ -305,7 +305,11 @@ export interface ContextMenu {
   nameLocalizations?: LocalizationMap
 }
 
-export type DiscordReferenceOptions = { page?: boolean } & (
+export type DiscordReferenceOptions = {
+  page?: boolean
+  /** Origin of a separately hosted administrative dashboard, including an HTTP loopback tunnel. */
+  dashboardOrigin?: string
+} & (
   | { access: 'public' | 'private' | 'authenticated' }
   | { access: 'members', guilds?: string[] }
 )
