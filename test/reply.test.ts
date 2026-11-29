@@ -20,7 +20,8 @@ describe('reply', () => {
   const mockInteraction = () => {
     const mock = {
       reply: vi.fn(() => Promise.resolve({ edit: mockEditFunction })),
-      editReply: vi.fn(() => Promise.resolve()),
+      deferReply: vi.fn(() => Promise.resolve()),
+      editReply: vi.fn((_payload: any) => Promise.resolve({ edit: mockEditFunction })),
       followUp: vi.fn(() => Promise.resolve({ edit: mockEditFunction })),
     }
     return [mock as unknown as ChatInputCommandInteraction, mock] as const
@@ -70,8 +71,8 @@ describe('reply', () => {
     const client = new MockClient()
     const file = 'file.txt'
     // @ts-expect-error - this shouldn't error
-    reply.file(file).call(client, interaction, client)
-    expect(mock.reply).toHaveBeenCalledExactlyOnceWith({
+    await reply.file(file).call(client, interaction, client)
+    expect(mock.editReply).toHaveBeenCalledExactlyOnceWith({
       files: [file],
     })
   })
@@ -81,8 +82,8 @@ describe('reply', () => {
     const client = new MockClient()
     const files = ['file1.txt', 'file2.txt', 'file3.txt', 'file4.txt']
     const [f1, f2, ...rest] = files as [string, string, ...string[]]
-    reply.file(f1).file(f2).files(rest).send('Lots of files').call(client, interaction, client)
-    expect(mock.reply).toHaveBeenCalledExactlyOnceWith({
+    await reply.file(f1).file(f2).files(rest).send('Lots of files').call(client, interaction, client)
+    expect(mock.editReply).toHaveBeenCalledExactlyOnceWith({
       content: 'Lots of files',
       files,
     })
@@ -107,12 +108,12 @@ describe('reply', () => {
     const client = new MockClient()
     const file = ref('file.txt')
     // @ts-expect-error - this shouldn't error
-    reply.file(file).call(client, interaction, client)
-    expect(mock.reply).toHaveBeenCalledExactlyOnceWith({
+    await reply.file(file).call(client, interaction, client)
+    expect(mock.editReply).toHaveBeenCalledExactlyOnceWith({
       files: ['file.txt'],
     })
     file.value = 'updated-file.txt'
-    await expect.poll(() => mockEditFunction).toHaveBeenCalledExactlyOnceWith({
+    await expect.poll(() => mock.editReply).toHaveBeenLastCalledWith({
       files: ['updated-file.txt'],
     })
   })
@@ -151,18 +152,18 @@ describe('reply', () => {
     const collector = { on: vi.fn(), stop: vi.fn() }
     const message = { edit: vi.fn(async () => message), createMessageComponentCollector: () => collector }
     const [interaction, mock] = mockInteraction()
-    mock.reply.mockResolvedValue(message)
+    mock.editReply.mockResolvedValue(message)
     try {
       await scope.run(() => reply.file(file).button('Open', () => {}, { hide }).send('Pull').call(new MockClient(), interaction, new MockClient()))
-      expect((mock.reply.mock.calls as any)[0][0].files[0].attachment).toBe(attachment)
+      expect((mock.editReply.mock.calls as any)[0][0].files[0].attachment).toBe(attachment)
       hide.value = false
-      await vi.waitFor(() => expect(message.edit).toHaveBeenCalledOnce())
-      const options = (message.edit.mock.calls as any)[0][0]
+      await vi.waitFor(() => expect(mock.editReply).toHaveBeenCalledTimes(2))
+      const options = mock.editReply.mock.calls[1]![0]
       expect(options.components[0].toJSON().components[0].label).toBe('Open')
       file.value = { name: 'result.gif', attachment: Buffer.from('next frame') }
       hide.value = true
-      await vi.waitFor(() => expect(message.edit).toHaveBeenCalledTimes(2))
-      const final = (message.edit.mock.calls as any)[1][0]
+      await vi.waitFor(() => expect(mock.editReply).toHaveBeenCalledTimes(3))
+      const final = mock.editReply.mock.calls[2]![0]
       expect(final.components).toEqual([])
       expect(final.files[0].name).toBe('result.gif')
       expect(final.files[0].attachment).toBe(file.value.attachment)
@@ -207,9 +208,9 @@ describe('reply', () => {
     const [interaction, mock] = mockInteraction()
     const files = ref(['begin.gif'])
     await reply.files(files).file('credits.txt').send('Pull').call(new MockClient(), interaction, new MockClient())
-    expect(mock.reply).toHaveBeenCalledWith({ content: 'Pull', files: ['begin.gif', 'credits.txt'] })
+    expect(mock.editReply).toHaveBeenCalledWith({ content: 'Pull', files: ['begin.gif', 'credits.txt'] })
     files.value = ['open.gif']
-    await vi.waitFor(() => expect(mockEditFunction).toHaveBeenCalledWith({ content: 'Pull', files: ['open.gif', 'credits.txt'] }))
+    await vi.waitFor(() => expect(mock.editReply).toHaveBeenCalledWith({ content: 'Pull', files: ['open.gif', 'credits.txt'] }))
   })
 
   it('edits a private follow-up by its webhook message ID', async () => {
