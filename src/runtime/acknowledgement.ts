@@ -120,11 +120,19 @@ function canDeferFiles(opts: InteractionReplyOptions) {
 }
 
 function withResolvedFiles<T extends InteractionEditReplyOptions | InteractionReplyOptions>(interaction: ReplyInteraction, opts: T, source?: MessagePayload): T | MessagePayload {
-  if (!source?.files)
+  if (!source?.files && !source?.body)
     return opts
   // A resolved MessagePayload may contain a stream that has already been consumed.
   const payload = MessagePayload.create(interaction.webhook, opts)
   payload.files = source.files
+  if (source.body) {
+    // Resolving a prepared body again would append its generated attachment IDs twice.
+    payload.body = {
+      ...source.body,
+      flags: opts.flags == null ? undefined : new MessageFlagsBitField(opts.flags as MessageFlagsResolvable).bitfield,
+      tts: 'tts' in opts ? opts.tts : undefined,
+    }
+  }
   return payload
 }
 

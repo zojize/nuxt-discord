@@ -19,6 +19,7 @@ async function check() {
   await bot.start({ intents: [] })
   async function dispatch(name, userId = 'member', userMenu = false, onReply) {
     let response
+    let original
     const handlers = bot.internalClient.listeners(Events.InteractionCreate)
     assert.equal(handlers.length, 1)
     await handlers[0]({
@@ -31,9 +32,29 @@ async function check() {
       isMessageContextMenuCommand: () => false,
       isAutocomplete: () => false,
       isChatInputCommand: () => true,
+      deferred: false,
+      replied: false,
       async reply(payload) {
+        assert.ok(!payload.files?.length, 'file replies must acknowledge before uploading')
+        this.replied = true
         response = payload
         return onReply?.(payload) ?? {}
+      },
+      async deferReply() {
+        assert.ok(!this.replied && !this.deferred)
+        this.deferred = true
+      },
+      async editReply(payload) {
+        assert.ok(this.deferred)
+        if (!this.replied) {
+          this.replied = true
+          response = payload
+          original = onReply?.(payload) ?? {}
+        }
+        else {
+          await original.edit(payload)
+        }
+        return original
       },
     })
     return response
