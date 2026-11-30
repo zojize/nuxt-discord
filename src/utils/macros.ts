@@ -10,20 +10,18 @@ export const macros = {
       return
     }
 
-    const describeCommandOptions = ['name', 'description', 'defer']
+    const describeCommandOptions = ['name', 'description', 'defer', 'nameLocalizations', 'descriptionLocalizations']
     const isValidOption = (key: string): key is keyof DescribeCommandOptions =>
       describeCommandOptions.includes(key)
 
     const options: DescribeCommandOptions = {}
-    for (const prop of node.arguments[0].properties) {
-      if (ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name)) {
-        const key = prop.name.escapedText as string
-        if (!isValidOption(key)) {
-          ctx.logger.warn(`Unknown describeCommand option: ${key}`)
-          continue
-        }
-        options[key] = parseLiteral(prop.initializer)
+    const fields = parseLiteral<DescribeCommandOptions>(node.arguments[0])
+    for (const key of Object.keys(fields)) {
+      if (!isValidOption(key)) {
+        ctx.logger.warn(`Unknown describeCommand option: ${key}`)
+        continue
       }
+      Object.assign(options, { [key]: fields[key] })
     }
 
     if (options.name && !options.name.length) {
@@ -34,6 +32,10 @@ export const macros = {
     }
 
     command.description = options.description ?? command.description
+    for (const key of ['nameLocalizations', 'descriptionLocalizations'] as const) {
+      if (options[key])
+        command[key] = { ...command[key], ...options[key] }
+    }
     if (options.defer !== undefined) {
       if (!['public', 'private', 'manual'].includes(options.defer))
         throw new Error(`Invalid describeCommand defer policy in ${command.path}`)
@@ -57,14 +59,14 @@ export const macros = {
     }
 
     const name = node.arguments[0].escapedText as string
-    const option = command.options?.find(opt => opt.name === name)
+    const option = command.options?.find(opt => opt.varname === name)
     if (!option) {
       ctx.logger.warn(`describeOption: option with name "${name}" not found in command "${command.name}"`)
       return
     }
 
     const macroOptions = parseLiteral<Partial<Omit<SlashCommandOption, 'type' | 'required'>>>(node.arguments[1])
-    const validOptionKeys = ['name', 'description', 'min', 'max', 'minLength', 'maxLength', 'choices']
+    const validOptionKeys = ['name', 'description', 'min', 'max', 'minLength', 'maxLength', 'choices', 'nameLocalizations', 'descriptionLocalizations']
     const isValidOptionKey = (key: string): key is keyof typeof macroOptions => validOptionKeys.includes(key)
 
     // this might be undefined due to the limitations of parseLiteral, just remove it and set hasAutocomplete directly
@@ -73,6 +75,15 @@ export const macros = {
       (ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop) || ts.isMethodDeclaration(prop))
       && (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)) && prop.name.text === 'autocomplete',
     )
+
+    if ('choices' in macroOptions && Array.isArray(macroOptions.choices)) {
+      for (const choice of macroOptions.choices) {
+        if (choice && Object.hasOwn(choice, 'nameLocalizations')) {
+          choice.name_localizations = { ...choice.name_localizations, ...choice.nameLocalizations }
+          delete choice.nameLocalizations
+        }
+      }
+    }
 
     for (const key in macroOptions) {
       if (!isValidOptionKey(key)) {
@@ -96,8 +107,8 @@ export const macros = {
   },
 } satisfies Record<string, (ctx: CommandSourceContext, node: ts.CallExpression, command: Partial<SlashCommand>) => void>
 
-function parseLiteral<T = unknown>(node: ts.Node): T
-function parseLiteral(node: ts.Node): unknown {
+export function parseLiteral<T = unknown>(node: ts.Node): T
+export function parseLiteral(node: ts.Node): unknown {
   if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
     return node.text
   }
@@ -130,7 +141,7 @@ function parseLiteral(node: ts.Node): unknown {
   else if (node.kind === ts.SyntaxKind.UndefinedKeyword) {
     return undefined
   }
-  else if (ts.isParenthesizedExpression(node)) {
+  else if (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isTypeAssertionExpression(node) || ts.isSatisfiesExpression(node)) {
     return parseLiteral(node.expression)
   }
   else if (ts.isArrayLiteralExpression(node)) {
@@ -138,11 +149,31 @@ function parseLiteral(node: ts.Node): unknown {
   }
   else if (ts.isObjectLiteralExpression(node)) {
     return Object.fromEntries(node.properties.flatMap((prop) => {
-      if (ts.isPropertyAssignment(prop) && (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)))
-        return [[prop.name.text, parseLiteral(prop.initializer)]]
-      return []
+      if (!ts.isPropertyAssignment(prop) && !ts.isShorthandPropertyAssignment(prop))
+        return []
+      if (!ts.isIdentifier(prop.name) && !ts.isStringLiteral(prop.name))
+        return []
+      const key = prop.name.text
+      if (['nameLocalizations', 'descriptionLocalizations', 'name_localizations'].includes(key)) {
+        const value = ts.isPropertyAssignment(prop) ? prop.initializer : undefined
+        return [[key, parseLocaleLiteral(value, key, prop.getSourceFile().fileName)]]
+      }
+      return ts.isPropertyAssignment(prop) ? [[key, parseLiteral(prop.initializer)]] : []
     }))
   }
 
   return undefined
+}
+
+function parseLocaleLiteral(value: ts.Expression | undefined, field: string, file: string): unknown {
+  if (value && (ts.isAsExpression(value) || ts.isSatisfiesExpression(value) || ts.isParenthesizedExpression(value) || ts.isTypeAssertionExpression(value)))
+    return parseLocaleLiteral(value.expression, field, file)
+  if (value?.kind === ts.SyntaxKind.NullKeyword)
+    return null
+  if (value && ts.isObjectLiteralExpression(value) && value.properties.every(prop =>
+    ts.isPropertyAssignment(prop) && (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)),
+  )) {
+    return parseLiteral(value)
+  }
+  throw new Error(`${file}: ${field} requires a literal locale map. Use discord/locales for an external catalog.`)
 }

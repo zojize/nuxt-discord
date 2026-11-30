@@ -1,3 +1,5 @@
+import type { LocalizationMap } from 'discord.js'
+
 export interface DescribeCommandOptions {
   /** The name of the command. */
   name?: string
@@ -7,6 +9,8 @@ export interface DescribeCommandOptions {
 
   /** A brief description of the command. */
   description?: string
+  nameLocalizations?: LocalizationMap
+  descriptionLocalizations?: LocalizationMap
 }
 
 /**

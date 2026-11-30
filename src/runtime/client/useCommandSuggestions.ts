@@ -1,11 +1,10 @@
 import type { Ref } from 'vue'
+import type { DiscordLocale } from '../localization'
+import type { TesterChoice } from './testerCommands'
 import { shallowRef, watch } from 'vue'
 
-interface Suggestion {
-  name: string
-  value: string | number
-}
 interface SuggestionRequest {
+  locale?: DiscordLocale
   commandGuildId?: string | null
   command: string
   option: string
@@ -15,9 +14,9 @@ interface SuggestionRequest {
 
 export function useCommandSuggestions(
   request: Readonly<Ref<SuggestionRequest | undefined>>,
-  load: (request: SuggestionRequest, signal: AbortSignal) => Suggestion[] | Promise<Suggestion[]>,
+  load: (request: SuggestionRequest, signal: AbortSignal) => TesterChoice[] | Promise<TesterChoice[]>,
 ) {
-  const suggestions = shallowRef<Suggestion[]>([])
+  const suggestions = shallowRef<TesterChoice[]>([])
   const status = shallowRef<'idle' | 'loading' | 'ready' | 'error'>('idle')
 
   watch(request, (body, _, onCleanup) => {

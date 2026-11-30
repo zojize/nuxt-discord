@@ -1,11 +1,11 @@
-import type { ChatInputCommandInteraction, TextBasedChannel } from 'discord.js'
+import type { AutocompleteInteraction, CommandInteraction, TextBasedChannel } from 'discord.js'
 import type { EffectScope } from 'vue'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { getCurrentScope, onScopeDispose } from 'vue'
 
 interface Invocation {
   scope?: EffectScope
-  interaction?: ChatInputCommandInteraction
+  interaction?: CommandInteraction | AutocompleteInteraction
   channel?: TextBasedChannel | null
   middleware?: Record<string, unknown> | null
 }

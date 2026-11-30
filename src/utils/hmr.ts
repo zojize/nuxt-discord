@@ -16,8 +16,8 @@ import { WebSocketServer } from 'ws'
 import collectSlashCommands from './collect'
 import collectContextMenus from './collectContextMenus'
 import { captureCommandImports, registryEntry, reuseCommandDependencies } from './commandDependencies'
-import { projectReference } from './reference'
-import { getSlashCommandTemplateContent } from './templates'
+import { collectReferenceSource } from './reference'
+import { getContextMenuTemplateContent, getSlashCommandTemplateContent } from './templates'
 import TransformPlugin from './transform'
 
 type RollupConfig = InputOptions & {
@@ -29,7 +29,8 @@ export function prepareHMR(ctx: NuxtDiscordContext, liveReferenceFile?: string) 
 
   const watching = nuxt.options.dev && options.watch.enabled
   const commandsDir = ctx.resolve.root(options.dir, 'commands') + path.sep
-  const commandIdPrefix = commandsDir.split(path.sep).join('/')
+  const menuDir = ctx.resolve.root(options.dir, 'context-menus')
+  const localesDir = ctx.resolve.root(options.dir, 'locales')
   const hotDir = path.join(nuxt.options.buildDir, 'discord', 'hmr')
   let dependencies = new Set<string>()
   const updated = new Map<string, string>()
@@ -51,10 +52,10 @@ export function prepareHMR(ctx: NuxtDiscordContext, liveReferenceFile?: string) 
   })
 
   if (watching) {
+    const watched = [commandsDir.slice(0, -1), menuDir, localesDir]
     const ignoreCommandsDir = (file: string) => {
-      if (file === commandsDir.slice(0, -1) || file.startsWith(commandsDir)) {
+      if (watched.some(dir => file === dir || file.startsWith(dir + path.sep)))
         return true
-      }
       return isIgnored(file)
     }
 
@@ -93,7 +94,7 @@ export function prepareHMR(ctx: NuxtDiscordContext, liveReferenceFile?: string) 
     const websocketOptions = options.watch || {}
     function publishReference(snapshot: NuxtDiscordContext) {
       if (liveReferenceFile && options.reference) {
-        const catalog = projectReference(snapshot.slashCommands, snapshot.contextMenus, options.reference.access)
+        const catalog = collectReferenceSource(snapshot.slashCommands, snapshot.contextMenus, options.reference.access)
         writeFileSync(`${liveReferenceFile}.tmp`, JSON.stringify(catalog))
         renameSync(`${liveReferenceFile}.tmp`, liveReferenceFile)
       }
@@ -166,25 +167,16 @@ export function prepareHMR(ctx: NuxtDiscordContext, liveReferenceFile?: string) 
           const outputDir = path.join(hotDir, String(version))
           try {
             const snapshot = { ...ctx }
-            if (liveReferenceFile) {
-              collectContextMenus(snapshot)
-              if (![...changed].some(file => file.startsWith(commandIdPrefix))) {
-                publishReference(snapshot)
-                ctx.contextMenus = snapshot.contextMenus
-                continue
-              }
-            }
             collectSlashCommands(snapshot, changed)
-            const source = getSlashCommandTemplateContent(snapshot, true)
+            collectContextMenus(snapshot, changed)
+            const source = [getSlashCommandTemplateContent(snapshot, true), getContextMenuTemplateContent(snapshot, true)].join('\n')
             const additions = await buildCommandUpdate(rollupConfig, source, outputDir, initial, updated, changed)
             if (initial !== dependencies || closed) {
               changed.forEach(file => dirty.add(file))
               continue
             }
-            if (liveReferenceFile) {
-              publishReference(snapshot)
-              ctx.contextMenus = snapshot.contextMenus
-            }
+            publishReference(snapshot)
+            ctx.contextMenus = snapshot.contextMenus
             ctx.slashCommands = snapshot.slashCommands
             for (const id of changed)
               updated.delete(id)
@@ -192,7 +184,7 @@ export function prepareHMR(ctx: NuxtDiscordContext, liveReferenceFile?: string) 
             revision = version
             websocket?.broadcast({ event: 'command-revision', revision })
             websocket?.broadcast({ event: 'full-update', commands: ctx.slashCommands })
-            await updateTemplates({ filter: template => template.filename === 'discord/slashCommands' })
+            await updateTemplates({ filter: template => ['discord/slashCommands', 'discord/contextMenus'].includes(template.filename) })
           }
           catch (error) {
             ctx.logger.error('Could not reload slash commands:', error)
@@ -207,10 +199,9 @@ export function prepareHMR(ctx: NuxtDiscordContext, liveReferenceFile?: string) 
       finally { building = false }
     }
 
-    const watched = liveReferenceFile ? [commandsDir, ctx.resolve.root(options.dir, 'context-menus')] : [commandsDir]
     const watcher = chokidar.watch(watched, { ignoreInitial: true })
       .on('all', (event, file) => {
-        if (['add', 'change', 'unlink'].includes(event) && file.endsWith('.ts')) {
+        if (['add', 'change', 'unlink'].includes(event) && (file.startsWith(localesDir + path.sep) ? file.endsWith('.json') : file.endsWith('.ts'))) {
           const id = path.resolve(file).split(path.sep).join('/')
           dirty.add(id)
           modified.add(id)

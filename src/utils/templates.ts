@@ -25,22 +25,7 @@ export function prepareTemplates(ctx: NuxtDiscordContext) {
   // Context menu template (server — includes handlers)
   addServerTemplate({
     filename: 'discord/contextMenus',
-    getContents: () => {
-      if (ctx.contextMenus.length === 0) {
-        return 'export default []'
-      }
-      const entries = ctx.contextMenus.map((cm, i) => {
-        const varName = `cm_${i}`
-        return {
-          importLine: `import ${varName} from '${cm.path}'`,
-          entry: `{ ...${varName}, name: ${JSON.stringify(cm.name)}, middleware: ${JSON.stringify(cm.middleware ?? [])}, guilds: ${JSON.stringify(cm.guilds)}, path: ${JSON.stringify(cm.path)} }`,
-        }
-      })
-      return [
-        ...entries.map(e => e.importLine),
-        `export default [${entries.map(e => e.entry).join(', ')}]`,
-      ].join('\n')
-    },
+    getContents: () => getContextMenuTemplateContent(ctx),
   })
 
   // Context menu template (client — metadata only)
@@ -50,6 +35,7 @@ export function prepareTemplates(ctx: NuxtDiscordContext) {
       return `export default ${JSON.stringify(ctx.contextMenus.map(cm => ({
         name: cm.name,
         type: cm.type,
+        nameLocalizations: cm.nameLocalizations,
         guilds: cm.guilds,
         path: cm.path,
       })))}`
@@ -90,7 +76,7 @@ export function prepareTemplates(ctx: NuxtDiscordContext) {
     filename: 'discord/types.d.ts',
     getContents: () => `
 declare module 'discord/reference' {
-  export function getCatalog(): import('nuxt-discord').DiscordCommandReference | Promise<import('nuxt-discord').DiscordCommandReference>
+  export function getCatalog(locale?: import('nuxt-discord').DiscordCommandReference['locale']): import('nuxt-discord').DiscordCommandReference | Promise<import('nuxt-discord').DiscordCommandReference>
   export const policy: import('nuxt-discord').DiscordReferenceOptions
   export const dashboardHref: string | undefined
   export const styles: string
@@ -161,6 +147,12 @@ declare module '@nuxt/schema' {
 }
 `,
   }, { nuxt: true, nitro: true })
+}
+
+export function getContextMenuTemplateContent(ctx: NuxtDiscordContext, namedExport = false) {
+  const imports = ctx.contextMenus.map((menu, i) => genImport(menu.path, [{ name: 'default', as: `cm_${i}` }]))
+  const entries = ctx.contextMenus.map((menu, i) => `{ ...cm_${i}, name: ${JSON.stringify(menu.name)}, nameLocalizations: ${JSON.stringify(menu.nameLocalizations)}, middleware: ${JSON.stringify(menu.middleware ?? [])}, guilds: ${JSON.stringify(menu.guilds)}, path: ${JSON.stringify(menu.path)} }`)
+  return [...imports, `${namedExport ? 'export const menus =' : 'export default'} [${entries.join(', ')}]`].join('\n')
 }
 
 export function getSlashCommandTemplateContent(ctx: NuxtDiscordContext, commandRuntime: boolean) {

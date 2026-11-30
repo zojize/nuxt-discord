@@ -1,9 +1,13 @@
 import type { ApplicationCommandOptionChoiceData, Interaction, MessageFlagsResolvable } from 'discord.js'
 import type { SlashCommandOption } from '../../../types'
+import type { DiscordLocale } from '../../localization'
 import type { DiscordClient } from './client'
 import { Locale, MessageFlagsBitField, ApplicationCommandOptionType as OptionType } from 'discord.js'
+import { createError } from 'h3'
+import { isDiscordLocale } from '../../localization'
 
 export interface SimulationRequest {
+  locale?: DiscordLocale
   name: string
   commandGuildId?: string | null
   options?: Record<string, string | number | boolean>
@@ -76,6 +80,8 @@ function simulationOptions(definitions: SlashCommandOption[], values: Simulation
 }
 
 export async function simulateInteraction(client: DiscordClient, request: SimulationRequest, focus?: { option: string, value: string }) {
+  if (request.locale !== undefined && !isDiscordLocale(request.locale))
+    throw createError({ statusCode: 400, statusMessage: 'Invalid Discord locale.' })
   const parts = typeof request.name === 'string' ? request.name.trim().split(/\s+/) : []
   const [name, second, third] = parts
   const group = third ? second : null
@@ -112,7 +118,7 @@ export async function simulateInteraction(client: DiscordClient, request: Simula
     commandGuildId: request.commandGuildId,
     createdTimestamp: Date.now(),
     user: { id: 'dashboard-preview-user', displayName: 'Dashboard preview' },
-    locale: Locale.EnglishUS,
+    locale: request.locale ?? Locale.EnglishUS,
     channel: null,
     channelId: null,
     guild: null,

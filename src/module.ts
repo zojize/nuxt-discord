@@ -10,7 +10,8 @@ import collectSlashCommands from './utils/collect'
 import collectContextMenus from './utils/collectContextMenus'
 import collectListeners from './utils/collectListeners'
 import { prepareHMR } from './utils/hmr'
-import { projectReference, referenceDashboardHref, resolveReference } from './utils/reference'
+import { prepareDiscordI18n } from './utils/i18n'
+import { collectReferenceSource, referenceDashboardHref, resolveReference } from './utils/reference'
 import { prepareRuntimeConfig } from './utils/runtimeConfig'
 import { prepareTemplates } from './utils/templates'
 
@@ -68,9 +69,10 @@ export default defineNuxtModule<NuxtDiscordOptions>({
       addServerTemplate({
         filename: 'discord/reference',
         getContents: () => [
+          `import { localizeReference } from ${JSON.stringify(ctx.resolve.module('runtime/reference/project'))}`,
           liveReferenceFile
-            ? `import { readFile } from 'node:fs/promises'; export async function getCatalog() { return JSON.parse(await readFile(${JSON.stringify(liveReferenceFile)}, 'utf8')) }`
-            : `const catalog = ${JSON.stringify(projectReference(ctx.slashCommands, ctx.contextMenus, reference.access))}; export const getCatalog = () => catalog`,
+            ? `import { readFile } from 'node:fs/promises'; export async function getCatalog(locale) { return localizeReference(JSON.parse(await readFile(${JSON.stringify(liveReferenceFile)}, 'utf8')), locale) }`
+            : `const source = ${JSON.stringify(collectReferenceSource(ctx.slashCommands, ctx.contextMenus, reference.access))}; export const getCatalog = locale => localizeReference(source, locale)`,
           `export const policy = ${JSON.stringify(reference)}`,
           `export const dashboardHref = ${JSON.stringify(referenceDashboardHref(reference, hostedDashboard))}`,
           `export const styles = ${JSON.stringify(readFileSync(ctx.resolve.module('runtime/client/reference.css'), 'utf8'))}`,
@@ -84,7 +86,10 @@ export default defineNuxtModule<NuxtDiscordOptions>({
           routes.push({ route: `/__discord-reference/${action}`, handler: 'oauth' })
       }
       for (const { route, handler } of routes) {
-        addServerHandler({ route, method: route.endsWith('/logout') ? 'post' : 'get', handler: ctx.resolve.module(`runtime/reference/${handler}`) })
+        const file = ctx.resolve.module(`runtime/reference/${handler}`)
+        addServerHandler({ route, method: route.endsWith('/logout') ? 'post' : 'get', handler: file })
+        if (handler === 'document' || handler === 'catalog')
+          addServerHandler({ route, method: 'head', handler: file })
         extendRouteRules(route, { prerender: false, cache: false, isr: false, swr: false }, { override: true })
       }
     }
@@ -202,6 +207,7 @@ export default defineNuxtModule<NuxtDiscordOptions>({
     ])
 
     prepareRuntimeConfig(ctx)
+    prepareDiscordI18n(ctx)
 
     collectSlashCommands(ctx)
     collectContextMenus(ctx)

@@ -45,3 +45,24 @@ it('keeps Unicode subcommand links and scoped command footers when embedded', as
   expect(html).toContain('Example for /遊戲 投骰子')
   expect(html).not.toContain('nuxt-discord')
 })
+
+it('switches languages without scripts and keeps canonical command anchors', async () => {
+  const catalog = {
+    locale: 'ja',
+    availableLocales: ['ja'],
+    commands: [{ ...command, displayName: 'ゲーム さいころ', displayDescription: 'さいころを振る', options: [{
+      ...command.options[0]!,
+      displayName: '面',
+      displayDescription: '面の数',
+      choices: [{ name: 'Six', displayName: '六', value: 6 }],
+    }] }],
+    menus: [{ type: 'user', name: 'Info', displayName: '情報' }],
+  } satisfies DiscordCommandReference
+  const html = await renderToString(h(ReferenceContent, { catalog, standalone: true }))
+  expect(html).toContain('Command language')
+  expect(html).toContain('href="?locale=ja"')
+  expect(html).toContain('id="command-遊戲/投骰子"')
+  for (const label of ['/ゲーム さいころ', 'さいころを振る', '面の数', '六', '情報'])
+    expect(html).toContain(label)
+  expect(html).not.toContain('<script')
+})

@@ -74,10 +74,11 @@ export default defineNitroPlugin(async (nitro) => {
       const revision = requested = data.revision
       const url = pathToFileURL(join(runtimeConfig.discord.buildDir, 'discord/hmr', String(revision), 'commands.mjs'))
       try {
-        const { default: commands } = await import(url.href)
+        const { default: commands, menus } = await import(url.href)
         if (revision === requested) {
           client.clearSlashCommands()
           client.addSlashCommands(commands)
+          client.replaceContextMenus(menus)
           scheduleSync()
         }
       }

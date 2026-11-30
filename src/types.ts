@@ -1,6 +1,7 @@
 import type { APIInteractionDataResolvedGuildMember, APIRole, Attachment, ChatInputCommandInteraction, ClientOptions, CommandInteractionOption, GuildMember, LocalizationMap, Role, User } from 'discord.js'
 import type { ListenOptions } from 'listhen'
 import type { MaybeRef } from 'vue'
+import type { DiscordLocale } from './runtime/localization'
 import type { DiscordClient } from './runtime/server/utils/client'
 import type { DescribeOptionOptions, IntegerOption, NumberOption, StringOption } from './runtime/server/utils/describeOption'
 import { ApplicationCommandOptionType } from 'discord.js'
@@ -283,12 +284,15 @@ export interface Listener {
   once?: boolean
 }
 
+export type { DiscordLocale } from './runtime/localization'
 export type { ActivityLogEntry, DiscordClient, DiscordClientError } from './runtime/server/utils/client'
 export type { ContextMenuDefinition } from './runtime/server/utils/defineContextMenu'
+export type { DiscordI18nConfig } from './runtime/server/utils/defineDiscordI18n'
 export type { ListenerDefinition } from './runtime/server/utils/defineListener'
 export type { MiddlewareDefinition, MiddlewareFn, MiddlewareOpts } from './runtime/server/utils/defineMiddleware'
 export { MiddlewareError } from './runtime/server/utils/defineMiddleware'
 export type { SendHandle, UseTextChannelReturn } from './runtime/server/utils/useTextChannel'
+export type { DiscordTranslator } from './runtime/translation'
 
 export interface ContextMenu {
   /** Display name for the context menu */
@@ -317,10 +321,12 @@ export type DiscordReferenceOptions = {
 export interface DiscordReferenceOption {
   name: string
   description: string
+  displayName?: string
+  displayDescription?: string
   type: 'string' | 'integer' | 'number' | 'boolean' | 'user' | 'channel' | 'role' | 'mentionable' | 'attachment'
   required: boolean
   hasAutocomplete: boolean
-  choices?: { name: string, value: string | number }[]
+  choices?: { name: string, value: string | number, displayName?: string }[]
   min?: number
   max?: number
   minLength?: number
@@ -328,8 +334,12 @@ export interface DiscordReferenceOption {
 }
 
 export interface DiscordCommandReference {
-  commands: { name: string, description: string, options: DiscordReferenceOption[] }[]
-  menus: { name: string, type: 'user' | 'message' }[]
+  /** Locales with translations on entries visible to this reader. */
+  availableLocales?: DiscordLocale[]
+  /** Requested localization; names, descriptions and values retain their canonical meaning. */
+  locale?: DiscordLocale
+  commands: { name: string, description: string, displayName?: string, displayDescription?: string, options: DiscordReferenceOption[] }[]
+  menus: { name: string, displayName?: string, type: 'user' | 'message' }[]
 }
 
 export interface DashboardCatalog {

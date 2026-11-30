@@ -71,6 +71,23 @@ body:has(.nd-reference-page) { margin: 0; }
 }
 
 .nd-commands-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 2rem; }
+.nd-languages { position: relative; max-inline-size: 55%; font-size: .875rem; }
+.nd-languages summary {
+  cursor: pointer; padding: .5rem .75rem; border: 1px solid var(--nd-border);
+  border-radius: .375rem; color: var(--nd-strong); background: var(--nd-bg);
+}
+.nd-languages nav {
+  position: absolute; z-index: 2; inset-inline-end: 0; margin-block-start: .25rem;
+  min-inline-size: 100%; inline-size: max-content; max-inline-size: min(18rem, 84vw); max-block-size: 45dvh;
+  overflow: auto; padding: .25rem; border: 1px solid var(--nd-border); border-radius: .375rem; background: var(--nd-bg);
+}
+.nd-languages a { display: block; padding: .5rem .75rem; border-radius: .25rem; color: inherit; text-decoration: none; }
+.nd-languages a:is(:hover, [aria-current=page]) { background: var(--nd-elevated); }
+@media (max-width: 35.999rem) {
+  .nd-commands-heading { flex-direction: column; }
+  .nd-languages { max-inline-size: 100%; }
+  .nd-languages nav { inset-inline: 0 auto; }
+}
 .nd-commands-heading h1 { margin: 0; font-size: 1.5rem; line-height: 2rem; font-weight: 700; letter-spacing: -.025em; }
 .nd-commands-heading p, .nd-description, .nd-menu dd { margin: .25rem 0 0; color: var(--nd-muted); font-size: .875rem; line-height: 1.25rem; }
 .nd-divider { border: 0; border-top: 1px solid var(--nd-border); margin: 0 0 2rem; }

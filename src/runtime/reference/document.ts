@@ -4,6 +4,7 @@ import { h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import ReferenceContent from '../client/components/ReferenceContent'
 import { authorizeReference } from './access'
+import { referenceLocale } from './requestLocale'
 
 export default defineEventHandler(async (event) => {
   if (policy.page === false || event.path.split('?')[0] !== '/commands')
@@ -15,12 +16,13 @@ export default defineEventHandler(async (event) => {
   const denied = await authorizeReference(event, policy, true)
   if (denied)
     return denied
+  const locale = referenceLocale(event)
   const slots = {
-    ...dashboardHref && { 'admin-entry': () => h('a', { href: dashboardHref, class: 'ref-admin-entry', rel: 'noreferrer' }, 'Admin sign-in') },
+    ...dashboardHref && { 'admin-entry': () => h('a', { href: locale ? `${dashboardHref}?locale=${locale}` : dashboardHref, class: 'ref-admin-entry', rel: 'noreferrer' }, 'Admin sign-in') },
     ...policy.access !== 'public' && {
-      default: () => h('form', { method: 'post', action: '/__discord-reference/logout' }, h('button', { type: 'submit' }, 'Sign out')),
+      default: () => h('form', { method: 'post', action: locale ? `/__discord-reference/logout?locale=${locale}` : '/__discord-reference/logout' }, h('button', { type: 'submit' }, 'Sign out')),
     },
   }
-  const body = await renderToString(h(ReferenceContent, { catalog: await getCatalog(), standalone: true }, slots))
+  const body = await renderToString(h(ReferenceContent, { catalog: await getCatalog(locale), standalone: true }, slots))
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>Command reference</title><style>${styles}</style></head><body>${body}</body></html>`
 })

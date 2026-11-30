@@ -1,11 +1,14 @@
 <script lang="ts" setup>
 import type { SlashCommandOption } from '../../../types'
+import type { DiscordLocale } from '../../localization'
 import { useTemplateRef } from 'vue'
-import { computed, ref, useFetch } from '#imports'
+import { computed, ref, useFetch, useRoute } from '#imports'
+import { discordLocaleName, discordLocales, isDiscordLocale } from '../../localization'
 import CommandCard from '../components/CommandCard'
 import CommandsHeading from '../components/CommandsHeading'
 import CommandTestBar from '../components/CommandTestBar.vue'
 import TheHeader from '../components/TheHeader.vue'
+import { testerCommandRows } from '../testerCommands'
 
 import { useCommandRegistry } from '../useCommandRegistry'
 
@@ -16,6 +19,9 @@ function getRemoteId(command: any): string | undefined {
 
 const { commands, diff, status, refresh: refreshDiff } = useCommandRegistry()
 const tester = useTemplateRef('tester')
+const requestedLocale = useRoute().query.locale
+const locale = ref<DiscordLocale>(isDiscordLocale(requestedLocale) ? requestedLocale : 'en-US')
+const languages = discordLocales.map(value => ({ value, label: discordLocaleName(value) }))
 
 const { data: session, status: sessionStatus } = useFetch<{ access: 'read' | 'manage' }>('/__discord-auth/session', {
   server: false,
@@ -48,10 +54,6 @@ const commandsWithStatus = computed(() => {
   ]
 })
 
-const sortedCommands = computed(() =>
-  commandsWithStatus.value.toSorted((a, b) => a.name.localeCompare(b.name)),
-)
-
 const localDefinitions = computed(() => Map.groupBy(commands.value, cmd => cmd.name))
 
 function testable(command: { name: string, scope: string, status: string }) {
@@ -75,6 +77,15 @@ function registrationGuildId(scope: string) {
 const testerCommands = computed(() => commandsWithStatus.value
   .filter(cmd => !cmd.name.includes(' ') && testable(cmd))
   .map(cmd => ({ ...cmd, commandGuildId: registrationGuildId(cmd.scope) })))
+
+const sortedCommands = computed(() => {
+  const rows = testerCommandRows(testerCommands.value, locale.value)
+  const byRegistration = new Map(rows.map(row => [`${row.commandGuildId}/${row.name}`, row]))
+  return commandsWithStatus.value.map((cmd) => {
+    const display = byRegistration.get(`${registrationGuildId(cmd.scope)}/${cmd.name}`)
+    return { ...cmd, displayName: display?.displayName ?? cmd.name, displayDescription: display?.displayDescription, options: display?.options ?? cmd.options }
+  }).toSorted((a, b) => a.displayName.localeCompare(b.displayName, locale.value))
+})
 
 const allSynced = computed(() => diff.value && !diff.value.menuChanges && commandsWithStatus.value.every(cmd => cmd.status === 'synced'))
 const stats = computed(() => commandsWithStatus.value.reduce((acc, cmd) => {
@@ -122,17 +133,23 @@ const statusMeta = {
 
     <main id="discord-main" tabindex="-1" class="mx-auto px-6 py-8 pb-24 max-w-6xl">
       <CommandsHeading :count="commandsWithStatus.length">
-        <UButton
-          v-if="canManage && !allSynced"
-          label="Sync to Discord"
-          color="primary"
-          variant="solid"
-          size="sm"
-          class="cursor-pointer"
-          :loading="pendingSync"
-          :disabled="stats.conflict > 0"
-          @click="syncCommands"
-        />
+        <div class="flex flex-wrap items-end justify-end gap-2">
+          <label class="grid gap-1 text-xs text-muted">
+            Command language
+            <USelect v-model="locale" :items="languages" aria-label="Command language" size="sm" class="w-40 max-w-full" />
+          </label>
+          <UButton
+            v-if="canManage && !allSynced"
+            label="Sync to Discord"
+            color="primary"
+            variant="solid"
+            size="sm"
+            class="cursor-pointer"
+            :loading="pendingSync"
+            :disabled="stats.conflict > 0"
+            @click="syncCommands"
+          />
+        </div>
       </CommandsHeading>
 
       <div role="status" aria-atomic="true">
@@ -197,8 +214,8 @@ const statusMeta = {
               <UButton
                 v-if="canManage && testable(command)"
                 icon="i-lucide-play"
-                :aria-label="`Test /${command.name}`"
-                :title="`Test /${command.name}`"
+                :aria-label="`Test /${command.displayName}`"
+                :title="`Test /${command.displayName}`"
                 color="neutral" variant="ghost" size="sm" square
                 class="size-8 cursor-pointer justify-center pointer-coarse:size-11"
                 @click="tester?.startCommand(command.name, registrationGuildId(command.scope))"
@@ -229,6 +246,6 @@ const statusMeta = {
       </div>
     </main>
 
-    <CommandTestBar v-if="canManage" ref="tester" :commands="testerCommands" />
+    <CommandTestBar v-if="canManage" ref="tester" :commands="testerCommands" :locale="locale" />
   </div>
 </template>

@@ -1,6 +1,7 @@
 import type { H3Event } from 'h3'
 import process from 'node:process'
 import { defineEventHandler, getMethod, getQuery, getRequestHeader, setResponseHeader, setResponseHeaders, setResponseStatus } from 'h3'
+import { isDiscordLocale } from '../localization'
 import { getDashboardUserId, handleDashboardOAuth } from './oauth'
 import { acceptsOrigin } from './origin'
 import { dashboardAccessFor } from './permissions'
@@ -13,7 +14,8 @@ function rejectAccess(event: H3Event, status: 401 | 403, path: string) {
     && getMethod(event) === 'GET' && getRequestHeader(event, 'accept')?.includes('text/html')) {
     setResponseHeader(event, 'content-type', 'text/html; charset=utf-8')
     setResponseHeader(event, 'content-security-policy', 'default-src \'none\'; style-src \'unsafe-inline\'; form-action \'self\'; base-uri \'none\'; frame-ancestors \'none\'')
-    return status === 401 ? renderSignInPage(path) : renderAccessDeniedPage()
+    const { locale } = getQuery(event)
+    return status === 401 ? renderSignInPage(path, isDiscordLocale(locale) ? locale : undefined) : renderAccessDeniedPage()
   }
   return status === 401 ? 'Sign in to the dashboard.' : 'Forbidden'
 }
@@ -42,7 +44,9 @@ export default defineEventHandler(async (event) => {
   }
 
   if (['/__discord-auth/login', '/__discord-auth/callback', '/__discord-auth/logout'].includes(path)) {
-    const landing = path === '/__discord-auth/login' && getQuery(event).view === 'commands' ? dashboardCommandsPath : '/discord'
+    const { view, locale } = getQuery(event)
+    const commands = isDiscordLocale(locale) ? `${dashboardCommandsPath}?locale=${locale}` : dashboardCommandsPath
+    const landing = path === '/__discord-auth/login' && view === 'commands' ? commands : '/discord'
     return handleDashboardOAuth(event, url, clientId, { audience: 'dashboard', landing })
   }
 

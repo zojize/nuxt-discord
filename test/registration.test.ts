@@ -63,6 +63,26 @@ describe('command registration', () => {
     expect(put).toHaveBeenCalledTimes(2)
   })
 
+  it('detects locale-only edits and deletions and ignores translations Discord omits', async () => {
+    const { registry, put, routes } = setup()
+    const info = command('info')
+    info.nameLocalizations = { fr: 'info', ja: '情報' }
+    const menu = { name: 'Info', type: 'user' as const, nameLocalizations: { ja: '情報' }, execute() {} }
+    const plan = () => planRegistrations([info], [menu], [])
+    await registry.sync(plan())
+    const remote = routes.get(globalRoute)!.find(cmd => cmd.name === 'info')!
+    delete remote.name_localizations!.fr
+    expect((await registry.diff(plan())).changed).toEqual([])
+    delete info.nameLocalizations.ja
+    menu.nameLocalizations.ja = '詳細'
+    const diff = await registry.diff(plan())
+    expect(diff.changed).toHaveLength(1)
+    expect(diff.menuChanges).toBe(1)
+    await registry.sync(plan(), true)
+    expect(put).toHaveBeenCalledTimes(2)
+    expect((await registry.diff(plan())).menuChanges).toBe(0)
+  })
+
   it('registers channel options and required-first wire order while preserving function order', () => {
     const cmd = command('search', true)
     cmd.contexts = [0]

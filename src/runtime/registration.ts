@@ -178,7 +178,10 @@ export function planRegistrations(commands: SlashCommandRuntime[], menus: (Conte
       unassignedMenus.push(menu.name)
       continue
     }
-    const body = new ContextMenuCommandBuilder().setName(menu.name).setType(type).toJSON()
+    const builder = new ContextMenuCommandBuilder().setName(menu.name).setType(type)
+    if (menu.nameLocalizations)
+      builder.setNameLocalizations(menu.nameLocalizations)
+    const body = builder.toJSON()
     for (const scope of new Set(targets))
       add(scope, { body })
   }
@@ -201,13 +204,17 @@ function identity(command: { name: string, type?: number }) {
 }
 
 // Discord supplies these defaults and response-only fields even when omitted on write.
+function comparableTranslations(text: string, map?: import('discord.js').LocalizationMap | null) {
+  return Object.fromEntries(Object.entries(map ?? {}).filter(([, value]) => value != null && value !== text))
+}
+
 function comparable(command: Payload | APIApplicationCommand) {
   return {
     type: command.type ?? ApplicationCommandType.ChatInput,
     name: command.name,
     description: ('description' in command && command.description) || '',
-    nameLocalizations: command.name_localizations ?? {},
-    descriptionLocalizations: ('description_localizations' in command && command.description_localizations) || {},
+    nameLocalizations: comparableTranslations(command.name, command.name_localizations),
+    descriptionLocalizations: comparableTranslations('description' in command ? command.description ?? '' : '', command.description_localizations),
     contexts: [...(command.contexts ?? [0, 1, 2])].sort(),
     permissions: command.default_member_permissions ?? null,
     nsfw: command.nsfw ?? false,
@@ -220,8 +227,8 @@ function optionShape(option: APIApplicationCommandOption): object {
     type: option.type,
     name: option.name,
     description: option.description,
-    names: option.name_localizations ?? {},
-    descriptions: option.description_localizations ?? {},
+    names: comparableTranslations(option.name, option.name_localizations),
+    descriptions: comparableTranslations(option.description, option.description_localizations),
     required: option.required ?? false,
     autocomplete: 'autocomplete' in option && !!option.autocomplete,
     min: 'min_value' in option ? option.min_value : undefined,
@@ -232,7 +239,7 @@ function optionShape(option: APIApplicationCommandOption): object {
     choices: ('choices' in option ? option.choices ?? [] : []).map(choice => ({
       name: choice.name,
       value: choice.value,
-      names: choice.name_localizations ?? {},
+      names: comparableTranslations(choice.name, choice.name_localizations),
     })),
     options: ('options' in option ? option.options ?? [] : []).map(optionShape),
   }

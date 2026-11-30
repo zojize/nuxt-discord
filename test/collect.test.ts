@@ -812,6 +812,71 @@ export default (name: string) => {
       expect(cmd.options[0]!.descriptionLocalizations).toEqual({ ja: '挨拶する人' })
     })
 
+    it('resolves source keys across scopes, groups, renamed options and typed choices', () => {
+      writeCommand(commandsDir, 'deck.ts', `export default () => { describeCommand({ name: 'packs' }) }`)
+      writeCommand(commandsDir, 'deck/manage.ts', `export default () => {}`)
+      writeCommand(commandsDir, 'deck/manage/open.ts', `
+/** Open pack.
+ * @name.es-419 abrir
+ */
+export default (count: number, visible?: boolean) => {
+  describeCommand({ descriptionLocalizations: { ja: '開ける' } })
+  describeOption(count, { name: 'size', choices: [
+    { name: 'One', value: 1, nameLocalizations: { ja: '一', 'es-419': 'Uno' } },
+  ] })
+  describeOption(visible, { nameLocalizations: { ja: '公開' } })
+}
+`)
+      writeCommand(commandsDir, 'guild-deck.ts', `/** @guild 111 */
+export default () => { describeCommand({ name: 'packs' }) }`)
+      const localeDir = path.join(tmpDir, 'discord/locales')
+      const locale = writeCommand(localeDir, 'ja.json', JSON.stringify({
+        'commands/deck': { name: 'デッキ' },
+        'commands/guild-deck': { name: '山札' },
+        'commands/deck/manage': { name: '管理' },
+        'commands/deck/manage/open': { options: { size: { description: '数', choices: [{ value: 1, name: '一枚' }] } } },
+      }))
+      collectSlashCommands(ctx)
+      const registrations = planRegistrations(ctx.slashCommands, [], [])
+      expect(registrations.scopes.get('111')?.[0]?.body).toMatchObject({ name_localizations: { ja: '山札' } })
+      expect(registrations.scopes.get('global')?.[0]?.body).toMatchObject({
+        name_localizations: { ja: 'デッキ' },
+        options: [{ name_localizations: { ja: '管理' }, options: [{
+          name_localizations: { 'es-419': 'abrir' },
+          description_localizations: { ja: '開ける' },
+          options: [
+            { name: 'size', description_localizations: { ja: '数' }, choices: [{ value: 1, name_localizations: { 'ja': '一枚', 'es-419': 'Uno' } }] },
+            { name: 'visible', name_localizations: { ja: '公開' } },
+          ],
+        }] }],
+      })
+      fs.writeFileSync(locale, JSON.stringify({ packs: { name: 'ガチャ' } }))
+      expect(() => collectSlashCommands(ctx)).toThrow(/ambiguous.*commands\/deck.*commands\/guild-deck/)
+      fs.unlinkSync(locale)
+      collectSlashCommands(ctx)
+      const restored = planRegistrations(ctx.slashCommands, [], []).scopes.get('global')?.[0]?.body
+      expect(restored).toMatchObject({ options: [{ options: [{ options: [
+        { choices: [{ value: 1, name_localizations: { 'ja': '一', 'es-419': 'Uno' } }] },
+        {},
+      ] }] }] })
+    })
+
+    it('validates translated lengths, names, option collisions, locale codes and choice values', () => {
+      writeCommand(commandsDir, 'pick.ts', `export default (first: 'one', second: string) => {}`)
+      const localeDir = path.join(tmpDir, 'discord/locales')
+      const check = (entry: object) => {
+        writeCommand(localeDir, 'ja.json', JSON.stringify({ pick: entry }))
+        return () => collectSlashCommands(ctx)
+      }
+      expect(check({ name: 'BAD' })).toThrow(/invalid Discord.*name/)
+      expect(check({ description: 'a'.repeat(101) })).toThrow(/1–100/)
+      expect(check({ options: { first: { name: 'second' } } })).toThrow(/duplicate option/)
+      expect(check({ options: { first: { name: '同じ' }, second: { name: '同じ' } } })).toThrow(/duplicate option/)
+      expect(check({ options: { first: { choices: [{ value: 1, name: 'One' }] } } })).toThrow(/existing choice value/)
+      writeCommand(commandsDir, 'invalid.ts', `export default () => { describeCommand({ nameLocalizations: { 'en': 'test' } }) }`)
+      expect(check({})).toThrow(/unknown Discord locale "en"/)
+    })
+
     it('should warn on invalid locale filenames', () => {
       writeCommand(commandsDir, 'ping.ts', `
 /** Ping */

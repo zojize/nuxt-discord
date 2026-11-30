@@ -160,6 +160,23 @@ async function checkDashboard(url) {
   const metadata = await reference.json()
   assert.deepEqual(metadata.commands.map(command => command.name), ['ping'])
   assert.deepEqual(Object.keys(metadata.commands[0]).sort(), ['description', 'name', 'options'])
+  assert.deepEqual(metadata.availableLocales, ['ja'])
+  const localized = await (await get('/api/discord/reference?locale=ja')).json()
+  for (const path of ['/commands?locale=ja', '/api/discord/reference?locale=ja']) {
+    const head = await fetch(new URL(path, url), { method: 'HEAD' })
+    assert.equal(head.status, 200)
+    assert.equal(await head.text(), '')
+  }
+  assert.equal(localized.commands[0].name, 'ping')
+  assert.equal(localized.commands[0].displayName, 'ピン')
+  assert.equal(localized.commands[0].options[0].displayName, '形式')
+  assert.equal((await get('/api/discord/reference?locale=not-a-locale')).status, 400)
+  const translatedPage = await (await get('/commands?locale=ja')).text()
+  assert.match(translatedPage, /id="command-ping"/)
+  assert.match(translatedPage, /\/ピン/)
+  assert.match(translatedPage, /返信の形式を選びます/)
+  const translatedDashboard = translatedPage.match(/<a [^>]*href="([^"]+)"[^>]*>Admin sign-in<\/a>/)?.[1]
+  assert.equal(translatedDashboard, '/discord/slash-commands?locale=ja')
   const page = await get('/commands')
   assert.equal(page.status, 200)
   const html = await page.text()
@@ -176,7 +193,11 @@ async function checkDashboard(url) {
   const obsolete = `Basic ${Buffer.from('admin:fixture-only').toString('base64')}`
   assert.equal((await get('/api/discord/activity', { authorization: obsolete })).status, 401)
 
-  const owner = await signInDashboard(url, 'owner', loginPath, commandsPath)
+  const translatedGuest = await get(translatedDashboard, { accept: 'text/html' })
+  assert.equal(translatedGuest.status, 401)
+  const translatedLogin = (await translatedGuest.text()).match(/<a [^>]*href="([^"]+)"[^>]*>Sign in with Discord<\/a>/)?.[1]?.replaceAll('&amp;', '&')
+  assert.equal(translatedLogin, '/__discord-auth/login?view=commands&locale=ja')
+  const owner = await signInDashboard(url, 'owner', translatedLogin, translatedDashboard)
   assert.deepEqual(await (await get('/__discord-auth/session', { cookie: owner })).json(), { access: 'manage' })
   assert.equal((await get(commandsPath, { cookie: owner })).status, 200)
   assert.deepEqual(await (await get('/api/discord/reference', { cookie: owner })).json(), metadata)

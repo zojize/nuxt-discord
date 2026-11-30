@@ -21,6 +21,10 @@
     "./types": {
       "types": "./dist/types.d.mts"
     },
+    "./i18n": {
+      "types": "./dist/runtime/server/utils/defineDiscordI18n.d.ts",
+      "import": "./dist/runtime/server/utils/defineDiscordI18n.js"
+    },
     "./*": "./*"
   },
   "main": "./dist/module.mjs",
@@ -52,7 +56,13 @@
     "release:check": "bun run dev:prepare && nuxi prepare docs && bun run lint && bun run test:types && bun run test && bun run test:package && NUXT_APP_BASE_URL=/nuxt-discord/ bun run --cwd docs generate"
   },
   "peerDependencies": {
-    "discord.js": "^14.28.1"
+    "discord.js": "^14.28.1",
+    "vue-i18n": "^11.4.0"
+  },
+  "peerDependenciesMeta": {
+    "vue-i18n": {
+      "optional": true
+    }
   },
   "dependencies": {
     "@fontsource-variable/source-sans-3": "^5.3.1",
@@ -93,6 +103,7 @@
     "unbuild": "^3.6.1",
     "vitest": "^5.1.1",
     "vue": "^3.5.46",
+    "vue-i18n": "^11.4.23",
     "vue-router": "^5.5.1",
     "vue-tsc": "^3.3.14"
   },
