@@ -15,7 +15,7 @@ const command = {
     required: false,
     hasAutocomplete: false,
     min: 1,
-    choices: [{ name: 'Six', value: 6 }],
+    choices: [{ name: 'Six', value: 6 }, { name: '十二', value: 12 }],
   }],
 } satisfies DiscordCommandReference['commands'][number]
 
@@ -27,8 +27,10 @@ it('renders identical options from public reference types and Discord dashboard 
   expect(dashboardCard).toBe(publicCard)
   expect(publicCard).toMatch(/<summary>[\s\S]*?sides[\s\S]*?int[\s\S]*?<\/summary>/)
   expect(publicCard).toContain('Number of sides')
-  expect(publicCard).toContain('integer · Optional')
-  expect(publicCard).toContain('Choices · Six')
+  expect(publicCard).toMatch(/<summary>[\s\S]*?Optional[\s\S]*?2 choices[\s\S]*?<\/summary>/)
+  expect(publicCard).toContain('<ul class="nd-choice-list" role="list" aria-label="Choices"><li dir="auto">Six</li><li dir="auto">十二</li></ul>')
+  const detail = publicCard.split('</summary>')[1]!
+  expect(detail).not.toMatch(/Optional|integer/)
 })
 
 it('keeps Unicode subcommand links and scoped command footers when embedded', async () => {

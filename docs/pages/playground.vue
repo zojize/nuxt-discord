@@ -10,7 +10,7 @@ useHead({
   htmlAttrs: { class: 'playground-page' },
   meta: [{ name: 'viewport', content: 'width=device-width, initial-scale=1, interactive-widget=resizes-content' }],
 })
-useSeoMeta({ title: 'Command playground · Nuxt Discord', description: 'Try Discord-style slash commands in your browser.' })
+useSeoMeta({ title: 'Command playground | Nuxt Discord', description: 'Try Discord-style slash commands in your browser.' })
 </script>
 
 <template>

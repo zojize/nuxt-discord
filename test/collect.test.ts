@@ -4,7 +4,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { ApplicationCommandOptionType } from 'discord.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { planRegistrations } from '../src/runtime/registration'
 import collectSlashCommands, { processCommandFile, processSubcommands } from '../src/utils/collect'
+import { projectReference } from '../src/utils/reference'
 
 function createMockContext(commandsDir: string): NuxtDiscordContext {
   return {
@@ -544,6 +546,31 @@ export default (msg: string) => {
       expect(command!.options[0]!).toMatchObject({ name: 'msg', minLength: 1, maxLength: 200 })
     })
 
+    it('preserves quoted choice keys through registration and the command reference', () => {
+      writeCommand(commandsDir, 'task.ts', `
+/** Add a task.
+ * @param kind Task type
+ */
+export default (kind: string) => {
+  describeOption(kind, { choices: [
+    { "name": "Recruit", "value": "recruit", "name_localizations": { "zh-CN": "自动公招" } },
+    { name: "Collect", value: "collect" },
+  ] })
+  return kind
+}
+`)
+      collectSlashCommands(ctx)
+      const choices = [
+        { name: 'Recruit', value: 'recruit', name_localizations: { 'zh-CN': '自动公招' } },
+        { name: 'Collect', value: 'collect' },
+      ]
+      const registered = planRegistrations(ctx.slashCommands, [], []).scopes.get('global')?.[0]?.body
+      expect(registered).toMatchObject({ options: [{ choices }] })
+
+      const reference = projectReference(ctx.slashCommands, [], 'public')
+      expect(reference.commands[0]?.options[0]?.choices).toEqual(choices.map(({ name, value }) => ({ name, value })))
+    })
+
     it('should detect autocomplete in describeOption', () => {
       const file = writeCommand(commandsDir, 'search.ts', `
 /**
@@ -729,9 +756,13 @@ const x = 42
   })
 
   describe('localization', () => {
-    it('should apply name and description localizations from locale files', () => {
+    it('merges locale files over inline translations field by field', () => {
       writeCommand(commandsDir, 'ping.ts', `
-/** Ping the bot */
+/**
+ * Ping the bot.
+ * @name.ja ピン
+ * @name.fr sonde
+ */
 export default () => {
   return 'pong'
 }
@@ -749,7 +780,7 @@ export default () => {
 
       expect(ctx.slashCommands).toHaveLength(1)
       const cmd = ctx.slashCommands[0]!
-      expect(cmd.nameLocalizations).toEqual({ ja: 'ピング' })
+      expect(cmd.nameLocalizations).toEqual({ ja: 'ピング', fr: 'sonde' })
       expect(cmd.descriptionLocalizations).toEqual({ ja: 'ボットにピングする', fr: 'Ping le bot' })
     })
 

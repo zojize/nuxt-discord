@@ -40,7 +40,7 @@ function optionChip(option: Option) {
   return h('details', { key: option.name, class: 'nd-option' }, [
     h('summary', [
       h('span', { class: 'nd-option-name' }, option.name),
-      !option.required && h('span', { 'class': 'nd-optional', 'aria-hidden': 'true' }, '?'),
+      h('span', { class: option.required ? 'nd-visually-hidden' : 'nd-optional' }, option.required ? 'Required' : 'Optional'),
       h('span', { class: ['nd-badge', 'nd-type', `nd-${color}`], title: type }, label),
       ...limits.filter(([value]) => value !== undefined).map(([value, prefix, title]) =>
         h('span', { class: 'nd-badge', title: `${title} ${value}` }, `${prefix}${value}`)),
@@ -49,8 +49,9 @@ function optionChip(option: Option) {
     ]),
     h('div', { class: 'nd-option-detail' }, [
       h('p', option.description),
-      h('p', [type, option.required ? 'Required' : 'Optional', option.hasAutocomplete && 'Autocomplete'].filter(Boolean).join(' · ')),
-      option.choices?.length ? h('p', `Choices · ${option.choices.map(choice => choice.name).join(', ')}`) : null,
+      option.choices?.length
+        ? h('ul', { 'class': 'nd-choice-list', 'role': 'list', 'aria-label': 'Choices' }, option.choices.map(choice => h('li', { dir: 'auto' }, choice.name)))
+        : null,
     ]),
   ])
 }

@@ -165,7 +165,7 @@ async function checkDashboard(url) {
   const html = await page.text()
   assert.match(html, /id="command-ping"/)
   assert.match(html, /<details\b[\s\S]*?<summary\b[\s\S]*?<\/summary>[\s\S]*?Choose a reply style\.[\s\S]*?Detailed[\s\S]*?<\/details>/)
-  assert.doesNotMatch(html, /data-private-shell|About ping|<script|__NUXT_DATA__|Sync to Discord|\/api\/discord\/activity|discord\/commands\/ping\.ts/)
+  assert.doesNotMatch(html, /data-private-shell|About ping|<script|__NUXT_DATA__|Sync to Discord|aria-label="Test \/ping"|\/api\/discord\/activity|discord\/commands\/ping\.ts/)
   const commandsPath = html.match(/<a [^>]*href="([^"]+)"[^>]*>Admin sign-in<\/a>/)?.[1]
   assert.equal(commandsPath, '/discord/slash-commands')
   const guest = await get(commandsPath, { accept: 'text/html' })

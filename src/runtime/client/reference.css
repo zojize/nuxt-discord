@@ -106,6 +106,7 @@ body:has(.nd-reference-page) { margin: 0; }
 }
 .nd-option[open] > summary::after { transform: rotate(225deg); margin-bottom: -.15rem; }
 .nd-option-name { font-weight: 500; }
+.nd-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .nd-optional { color: var(--nd-muted); }
 .nd-badge {
   display: inline-flex; align-items: center; border-radius: .25rem; padding: .125rem .25rem;
@@ -119,9 +120,21 @@ body:has(.nd-reference-page) { margin: 0; }
 .nd-neutral { --nd-tint: var(--nd-text); }
 .nd-type, .nd-auto { color: var(--nd-tint); box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 25%, transparent); }
 .nd-type { background: color-mix(in srgb, currentColor 9%, transparent); }
-.nd-option-detail { max-width: 30rem; padding: 0 .625rem .5rem; color: var(--nd-muted); overflow-wrap: anywhere; }
-.nd-option-detail p { margin: .25rem 0 0; }
-.nd-option-detail p:first-child { color: var(--nd-text); }
+.nd-option-detail { max-inline-size: 38rem; padding: .25rem .625rem .625rem; color: var(--nd-text); overflow-wrap: anywhere; }
+.nd-option-detail p { margin: 0; line-height: 1.5; }
+.nd-option[open]:has(.nd-choice-list > :nth-child(3)) { inline-size: min(100%, 38rem); }
+.nd-option[open]:has(.nd-choice-list) { background: var(--nd-bg); }
+.nd-option[open]:has(.nd-choice-list) > summary { background: var(--nd-elevated); border-end-start-radius: 0; border-end-end-radius: 0; }
+.nd-option[open]:has(.nd-choice-list) > summary::after { margin-inline-start: auto; }
+.nd-option-detail:has(.nd-choice-list) { padding: .75rem; }
+.nd-choice-list {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  column-gap: 1.25rem; margin: .5rem 0 0; padding: 0; list-style: none;
+}
+.nd-choice-list li {
+  min-inline-size: 0; padding-block: .375rem; border-block-start: 1px solid var(--nd-border);
+  color: var(--nd-text); font-size: .8125rem; line-height: 1.4;
+}
 .nd-empty { padding: 4rem 1rem; text-align: center; }
 .nd-menus { margin-top: 2.5rem; }
 .nd-menus h2 { margin: 0 0 1rem; font-size: 1.25rem; line-height: 1.75rem; }

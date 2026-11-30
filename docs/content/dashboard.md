@@ -51,7 +51,9 @@ Detailed command management with:
 - **Option badges** — Type labels (`str`, `num`, `int`, `bool`, `user`, `role`, `@`, `file`), constraints, and autocomplete indicators
 - **Metadata badges** — `nsfw`, `guild`, `no DM`, `restricted` tags
 - **Sync status** — Whether each command matches Discord's registry
-- **Command test bar** — A floating input to test commands directly from the browser
+- **Test** — Open a draft of the selected command when you have management access. For a command with subcommands, choose which one to test.
+
+Select an option with autocomplete and start typing to see suggestions from its handler. Use the arrow keys and Enter to choose a result, or click it. Choose **Run command** to execute the draft. The preview user’s locale is `en-US`.
 
 The tester runs commands and middleware in the running bot using a simulated direct message from a preview user. It records text, follow-ups, and private replies. Buttons, modal submissions, real Discord users and roles, file transfers, and changes that happen after a command finishes need a Discord interaction. Command code can still perform its own database writes or external calls.
 

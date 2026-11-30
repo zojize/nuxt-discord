@@ -1,5 +1,6 @@
 <script lang="ts" setup>
 import type { SlashCommandOption } from '../../../types'
+import { useTemplateRef } from 'vue'
 import { computed, ref, useFetch } from '#imports'
 import CommandCard from '../components/CommandCard'
 import CommandsHeading from '../components/CommandsHeading'
@@ -14,6 +15,7 @@ function getRemoteId(command: any): string | undefined {
 }
 
 const { commands, diff, status, refresh: refreshDiff } = useCommandRegistry()
+const tester = useTemplateRef('tester')
 
 const { data: session, status: sessionStatus } = useFetch<{ access: 'read' | 'manage' }>('/__discord-auth/session', {
   server: false,
@@ -23,11 +25,10 @@ const canManage = computed(() => import.meta.dev || (sessionStatus.value === 'su
 
 const commandsWithStatus = computed(() => {
   if (!diff.value) {
-    return commands.value.map(cmd => ({
-      ...cmd,
-      status: 'unknown' as const,
-      scope: '',
-    }))
+    return commands.value.flatMap((cmd) => {
+      const scopes = cmd.guilds === true ? [''] : cmd.guilds ?? ['global']
+      return [...new Set(scopes)].map(scope => ({ ...cmd, status: 'unknown' as const, scope }))
+    })
   }
 
   return [
@@ -51,6 +52,30 @@ const sortedCommands = computed(() =>
   commandsWithStatus.value.toSorted((a, b) => a.name.localeCompare(b.name)),
 )
 
+const localDefinitions = computed(() => Map.groupBy(commands.value, cmd => cmd.name))
+
+function testable(command: { name: string, scope: string, status: string }) {
+  if (command.status !== 'unknown')
+    return command.status !== 'removed' && command.status !== 'conflict'
+  const definitions = localDefinitions.value.get(command.name) ?? []
+  if (definitions.length < 2)
+    return definitions.length === 1
+  // Bare @guild registrations need the server's resolved scope before disambiguation.
+  return !!command.scope && definitions.filter(({ guilds }) => guilds === true
+    ? command.scope !== 'global'
+    : (guilds ?? ['global']).includes(command.scope)).length === 1
+}
+
+function registrationGuildId(scope: string) {
+  if (scope === 'global')
+    return null
+  return scope || undefined
+}
+
+const testerCommands = computed(() => commandsWithStatus.value
+  .filter(cmd => !cmd.name.includes(' ') && testable(cmd))
+  .map(cmd => ({ ...cmd, commandGuildId: registrationGuildId(cmd.scope) })))
+
 const allSynced = computed(() => diff.value && !diff.value.menuChanges && commandsWithStatus.value.every(cmd => cmd.status === 'synced'))
 const stats = computed(() => commandsWithStatus.value.reduce((acc, cmd) => {
   acc[cmd.status]++
@@ -69,7 +94,7 @@ async function syncCommands() {
     const results = await $fetch('/api/discord/slash-command/register', { method: 'POST' })
     const failed = results.filter(result => result.error)
     syncFeedback.value = failed.length
-      ? { title: 'Command sync incomplete', detail: failed.map(result => `${result.scope}: ${result.error}`).join(' · '), failed: true }
+      ? { title: 'Command sync incomplete', detail: failed.map(result => `${result.scope}: ${result.error}`).join('\n'), failed: true }
       : { title: 'Commands synced' }
     await refreshDiff()
   }
@@ -113,7 +138,7 @@ const statusMeta = {
       <div role="status" aria-atomic="true">
         <p v-if="syncFeedback" class="mb-3 border-s-2 ps-3 text-sm" :class="syncFeedback.failed ? 'border-error' : 'border-success'">
           <strong class="text-highlighted">{{ syncFeedback.title }}</strong>
-          <span v-if="syncFeedback.detail" class="block wrap-anywhere text-toned">{{ syncFeedback.detail }}</span>
+          <span v-if="syncFeedback.detail" class="block whitespace-pre-line wrap-anywhere text-toned">{{ syncFeedback.detail }}</span>
         </p>
       </div>
 
@@ -140,7 +165,7 @@ const statusMeta = {
       <div v-if="sortedCommands.length > 0" class="space-y-3">
         <CommandCard
           v-for="command in sortedCommands"
-          :key="command.scope + command.name"
+          :key="`${command.scope}/${command.name}/${command.path}`"
           :command="command"
           :class="statusMeta[command.status].classes"
         >
@@ -158,7 +183,7 @@ const statusMeta = {
             <UBadge v-if="'defaultMemberPermissions' in command && command.defaultMemberPermissions" label="restricted" color="warning" variant="outline" size="xs" :title="`permissions: ${command.defaultMemberPermissions}`" />
           </template>
           <template #meta>
-            <div class="pt-0.5 flex shrink-0 flex-wrap gap-1.5 items-center">
+            <div class="flex shrink-0 flex-col items-end gap-1.5 sm:flex-row sm:items-center">
               <UBadge
                 v-if="'subcommands' in command && (command.subcommands?.length ?? 0) > 0"
                 :label="`${command.subcommands!.length} sub`"
@@ -168,6 +193,14 @@ const statusMeta = {
                 v-if="getRemoteId(command)"
                 label="registered" color="success" variant="soft" size="xs"
                 :title="`ID: ${getRemoteId(command)}`"
+              />
+              <UButton
+                v-if="canManage && testable(command)"
+                label="Test"
+                :aria-label="`Test /${command.name}`"
+                color="neutral" variant="outline" size="sm"
+                class="cursor-pointer"
+                @click="tester?.startCommand(command.name, registrationGuildId(command.scope))"
               />
             </div>
           </template>
@@ -195,6 +228,6 @@ const statusMeta = {
       </div>
     </main>
 
-    <CommandTestBar v-if="canManage" :commands="commands" />
+    <CommandTestBar v-if="canManage" ref="tester" :commands="testerCommands" />
   </div>
 </template>

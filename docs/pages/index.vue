@@ -5,7 +5,7 @@ import ProjectLogo from '../../src/runtime/client/components/ProjectLogo'
 definePageMeta({ layout: false })
 useHead({ htmlAttrs: { class: 'landing-page' } })
 useSeoMeta({
-  title: 'Nuxt Discord · Discord bots for Nuxt',
+  title: 'Discord bots for Nuxt | Nuxt Discord',
   description: 'Turn typed functions in your Nuxt app into Discord slash commands. Share server code, test locally, and deploy a bot alongside your app.',
 })
 
