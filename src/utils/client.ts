@@ -16,6 +16,7 @@ export function prepareClient(ctx: NuxtDiscordContext) {
       'lucide:circle-x',
       'lucide:eye',
       'lucide:pin',
+      'lucide:play',
       'lucide:plus',
       'lucide:send-horizontal',
       'lucide:shapes',

@@ -403,7 +403,7 @@ function setField(name: string, el: unknown) {
             <UIcon name="i-lucide-circle-x" class="size-4" />
           </button>
         </div>
-        <div class="flex min-h-14 items-center gap-2 px-3 sm:gap-3 sm:px-4">
+        <div class="relative flex min-h-14 items-center gap-2 px-3 sm:gap-3 sm:px-4" :class="{ 'pointer-coarse:pe-14': command }">
           <UPopover v-if="!command" v-model:open="more" :content="{ side: 'top', align: 'start' }" :ui="{ content: 'rounded-lg bg-chat-panel p-1.5 text-chat-text font-chat ring-chat-line' }">
             <button type="button" aria-label="More message options" class="mr-1.5 grid size-7 shrink-0 cursor-pointer place-items-center text-chat-muted hover:text-chat-text">
               <UIcon name="i-lucide-plus" class="size-6" />
@@ -431,8 +431,8 @@ function setField(name: string, el: unknown) {
             <button v-if="remainingOptions.length" ref="optionalButton" type="button" role="combobox" aria-label="Add optional argument" aria-haspopup="listbox" :aria-activedescendant="pickingOption ? activeId : undefined" :aria-expanded="pickingOption" :aria-controls="pickingOption ? id : undefined" class="cursor-pointer rounded px-1 text-sm text-chat-muted hover:bg-chat-hover" @focus="showChoices = false" @blur="pickingOption = false" @click="pickingOption = !pickingOption; index = 0" @keydown="pickingOption && keydown($event)">
               +{{ remainingOptions.length }} optional
             </button>
-            <button ref="runButton" type="button" aria-label="Run command" class="grid size-11 shrink-0 cursor-pointer place-items-center rounded text-chat-muted hover:text-chat-text lg:pointer-fine:h-5 lg:pointer-fine:w-px lg:pointer-fine:rounded-none lg:pointer-fine:px-0 lg:pointer-fine:focus-visible:bg-chat-text lg:pointer-fine:focus-visible:outline-none" @pointerdown.prevent @focus="focusIndex = -1; showChoices = false" @click="send" @keydown.esc="cancel">
-              <UIcon name="i-lucide-send-horizontal" class="size-4 lg:pointer-fine:hidden" />
+            <button ref="runButton" type="button" aria-label="Run command" class="grid h-5 w-px shrink-0 place-items-center focus-visible:bg-chat-text focus-visible:outline-none pointer-coarse:absolute pointer-coarse:end-1.5 pointer-coarse:top-1/2 pointer-coarse:size-11 pointer-coarse:-translate-y-1/2 pointer-coarse:rounded pointer-coarse:text-chat-link pointer-coarse:focus-visible:bg-chat-hover pointer-coarse:focus-visible:outline-solid" @pointerdown.prevent @focus="focusIndex = -1; showChoices = false" @click="send" @keydown.esc="cancel">
+              <UIcon name="i-lucide-send-horizontal" class="hidden size-5 pointer-coarse:block" />
             </button>
           </div>
           <div class="flex shrink-0 items-center gap-3 text-chat-muted sm:gap-4">

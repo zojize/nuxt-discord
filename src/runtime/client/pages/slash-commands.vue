@@ -196,10 +196,11 @@ const statusMeta = {
               />
               <UButton
                 v-if="canManage && testable(command)"
-                label="Test"
+                icon="i-lucide-play"
                 :aria-label="`Test /${command.name}`"
-                color="neutral" variant="outline" size="sm"
-                class="cursor-pointer"
+                :title="`Test /${command.name}`"
+                color="neutral" variant="ghost" size="sm" square
+                class="size-8 cursor-pointer justify-center pointer-coarse:size-11"
                 @click="tester?.startCommand(command.name, registrationGuildId(command.scope))"
               />
             </div>
