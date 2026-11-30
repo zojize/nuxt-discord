@@ -10,16 +10,12 @@ export default (name: string, style: 'formal' | 'casual' | 'enthusiastic') => {
     maxLength: 32,
     autocomplete: (value: string) => {
       const names = ['Alice', 'Bob', 'Charlie', 'Dave', 'Eve']
-      return names.filter(n => n.toLowerCase().startsWith(value.toLowerCase()))
-        .map(n => ({ name: n, value: n }))
+      const { t } = useDiscordI18n()
+      return names.map(person => ({ name: t(`people.${person}`), value: person }))
+        .filter(person => person.name.toLowerCase().startsWith(value.toLowerCase()))
     },
   })
 
-  const greetings = {
-    formal: `Good day, ${name}.`,
-    casual: `Hey ${name}!`,
-    enthusiastic: `HELLO THERE ${name.toUpperCase()}!!! 🎉`,
-  }
-
-  return greetings[style]
+  const { t } = useDiscordI18n()
+  return t(`greet.${style}`, { name, upperName: name.toUpperCase() })
 }

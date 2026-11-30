@@ -3,13 +3,23 @@
     "name": "ピング",
     "description": "ポンと返すシンプルなコマンド"
   },
-  "greet": {
+  "commands/greet": {
+    "name": "あいさつ",
     "description": "カスタムメッセージで挨拶する",
     "options": {
-      "name": { "description": "挨拶する相手" },
-      "style": { "description": "挨拶のスタイル" }
+      "name": { "name": "相手", "description": "挨拶する相手" },
+      "style": {
+        "name": "スタイル",
+        "description": "挨拶のスタイル",
+        "choices": [
+          { "value": "formal", "name": "丁寧" },
+          { "value": "casual", "name": "カジュアル" },
+          { "value": "enthusiastic", "name": "元気" }
+        ]
+      }
     }
   },
+  "context-menus/bookmark": { "name": "ブックマーク" },
   "add": {
     "description": "2つの数を足す",
     "options": {

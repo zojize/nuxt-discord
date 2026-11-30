@@ -1,32 +1,40 @@
+import type { LocalizationMap } from 'discord.js'
 import type { ContextMenu } from '../types'
 import type { CommandSourceContext } from './collect'
 import { globSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
-import { readGuildTags } from './collect'
+import { checkEditedFiles, readGuildTags } from './collect'
+import { applyCatalogLocales, readLocalizationTags } from './localizations'
+import { parseLiteral } from './macros'
 import { readMiddlewareTags } from './middlewareTags'
 
-export default function collectContextMenus(ctx: CommandSourceContext) {
+export default function collectContextMenus(ctx: CommandSourceContext, changed?: ReadonlySet<string>) {
   const contextMenuDir = ctx.resolve.root(ctx.options.dir, 'context-menus')
   const allFiles = globSync(`${contextMenuDir}/**/*.ts`)
 
+  const changes = checkEditedFiles(allFiles, changed)
+  const previous = ctx.contextMenus
   ctx.contextMenus = []
 
   for (const file of allFiles) {
-    const menu = processContextMenuFile(ctx, file)
+    const checked = changes?.getSourceFile(file)
+    const menu = processContextMenuFile(ctx, file, checked)
     if (menu) {
       ctx.contextMenus.push(menu)
     }
+    else if (checked && previous.some(entry => entry.path === file)) {
+      throw new Error(`Edited context menu has no supported default handler in ${file}`)
+    }
   }
+  applyCatalogLocales(ctx, 'context-menus')
 }
 
-export function processContextMenuFile(ctx: CommandSourceContext, file: string): ContextMenu | undefined {
-  const source = readFileSync(file, 'utf-8')
-  const sourceFile = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true)
-
+export function processContextMenuFile(ctx: CommandSourceContext, file: string, sourceFile = ts.createSourceFile(file, readFileSync(file, 'utf-8'), ts.ScriptTarget.Latest, true)): ContextMenu | undefined {
   let type: 'user' | 'message' | undefined
   let nameFromDefine: string | undefined
   let hasRuntimeMiddleware = false
+  let nameLocalizations: LocalizationMap | undefined
 
   // Find defineUserContextMenu or defineMessageContextMenu call
   ts.forEachChild(sourceFile, (node) => {
@@ -43,8 +51,17 @@ export function processContextMenuFile(ctx: CommandSourceContext, file: string):
 
         // Check if first arg is a string literal (the name)
         if (type && call.arguments.length > 0) {
-          hasRuntimeMiddleware = call.arguments.length >= 3
           const firstArg = call.arguments[0]!
+          const second = call.arguments[1]
+          const options = call.arguments[2] ?? (!ts.isStringLiteralLike(firstArg) ? second : undefined)
+          if (options) {
+            // Unknown spreads or computed options might contain middleware. Keep those menus private.
+            hasRuntimeMiddleware = !ts.isObjectLiteralExpression(options) || options.properties.some(prop =>
+              !ts.isPropertyAssignment(prop) || !(ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)) || prop.name.text !== 'nameLocalizations',
+            )
+            if (ts.isObjectLiteralExpression(options))
+              nameLocalizations = parseLiteral<{ nameLocalizations?: LocalizationMap }>(options).nameLocalizations
+          }
           if (ts.isStringLiteral(firstArg)) {
             nameFromDefine = firstArg.text
           }
@@ -79,7 +96,11 @@ export function processContextMenuFile(ctx: CommandSourceContext, file: string):
 
   const definition = sourceFile.statements.find(ts.isExportAssignment)!
   const guilds = readGuildTags(ts.getJSDocTags(definition))
-  return { name, type, path: file, ...(hasRuntimeMiddleware ? { hasRuntimeMiddleware: true } : {}), ...(guilds && { guilds }), ...(middleware.length > 0 ? { middleware } : {}) }
+  const inline = readLocalizationTags(ctx, ts.getJSDocTags(definition), file)
+  if (inline.descriptionLocalizations)
+    throw new Error(`${file}: Discord context menus only support translated names`)
+  const translations = inline.nameLocalizations || nameLocalizations ? { ...inline.nameLocalizations, ...nameLocalizations } : undefined
+  return { name, type, path: file, ...(translations && { nameLocalizations: translations }), ...(hasRuntimeMiddleware ? { hasRuntimeMiddleware: true } : {}), ...(guilds && { guilds }), ...(middleware.length > 0 ? { middleware } : {}) }
 }
 
 function getJSDocTag(sourceFile: ts.SourceFile, tagName: string): string | undefined {
@@ -88,7 +109,7 @@ function getJSDocTag(sourceFile: ts.SourceFile, tagName: string): string | undef
     if (ts.isExportAssignment(node)) {
       const tags = ts.getJSDocTags(node)
       for (const tag of tags) {
-        if (tag.tagName.escapedText === tagName && tag.comment) {
+        if (tag.tagName.escapedText === tagName && tag.comment && !tag.comment.toString().startsWith('.')) {
           result = tag.comment.toString().trim()
         }
       }
@@ -98,7 +119,7 @@ function getJSDocTag(sourceFile: ts.SourceFile, tagName: string): string | undef
         for (const doc of comments) {
           if (ts.isJSDoc(doc) && doc.tags) {
             for (const tag of doc.tags) {
-              if (tag.tagName.escapedText === tagName && tag.comment) {
+              if (tag.tagName.escapedText === tagName && tag.comment && !tag.comment.toString().startsWith('.')) {
                 result = tag.comment.toString().trim()
               }
             }

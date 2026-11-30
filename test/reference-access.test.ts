@@ -18,10 +18,10 @@ function request(path: string, policy: Parameters<typeof authorizeReference>[1],
   const handle = toWebHandler(createApp().use(defineEventHandler(async (event) => {
     if (path.startsWith('/__discord-reference/'))
       return referenceOAuth(event, policy)
-    const denial = await authorizeReference(event, policy, path === '/commands')
+    const denial = await authorizeReference(event, policy, path.split('?')[0] === '/commands')
     return denial ?? { commands: [] }
   })))
-  return handle(new Request(url + path, { method, headers: { host } }))
+  return handle(new Request(url + path, { method, headers: { host, ...method === 'POST' && { origin: url } } }))
 }
 
 describe('standalone command reference access', () => {
@@ -57,6 +57,15 @@ describe('standalone command reference access', () => {
     expect(response.status).toBe(200)
     expect(provider).not.toHaveBeenCalled()
     expect(getDiscordSession).not.toHaveBeenCalled()
+  })
+
+  it('keeps the selected language across private sign-in and sign-out', async () => {
+    const response = await request('/commands?locale=ja', { access: 'private' })
+    expect(response.status).toBe(401)
+    expect(await response.text()).toContain('href="/__discord-reference/login?locale=ja"')
+    const signout = await request('/__discord-reference/logout?locale=ja', { access: 'private' }, 'POST')
+    expect(signout.headers.get('location')).toBe('/commands?locale=ja')
+    expect((await request('/api/discord/reference?locale=ja', { access: 'private' })).status).toBe(401)
   })
 
   it('requires a reference session for the document and API and confines OAuth to the configured origin', async () => {

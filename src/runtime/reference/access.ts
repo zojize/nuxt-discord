@@ -7,6 +7,7 @@ import { acceptsOrigin } from '../dashboard/origin'
 import { dashboardAccessFor } from '../dashboard/permissions'
 import { renderReferenceAccessPage } from '../dashboard/signin'
 import { configuredOrigin } from '../dashboard/urls'
+import { isDiscordLocale } from '../localization'
 import { useDiscordClient } from '../server/utils/useDiscordClient'
 
 const authPaths = ['/__discord-reference/login', '/__discord-reference/callback', '/__discord-reference/logout']
@@ -119,7 +120,8 @@ export async function authorizeReference(event: H3Event, policy: DiscordReferenc
     const status = access === 'anonymous' ? 401 : 403
     if (document) {
       setResponseStatus(event, status)
-      return renderReferenceAccessPage(status)
+      const { locale } = getQuery(event)
+      return renderReferenceAccessPage(status, isDiscordLocale(locale) ? locale : undefined)
     }
     throw createError({ statusCode: status, statusMessage: access === 'anonymous' ? 'Sign in to the command reference.' : 'Forbidden' })
   }
@@ -164,9 +166,11 @@ export function referenceOAuth(event: H3Event, policy: DiscordReferenceOptions) 
     const guilds = client.guilds.cache
     sharedGuilds = ids => ids.filter(id => guilds.has(id))
   }
+  const { locale, returnTo } = getQuery(event)
+  const landing = returnPath(returnTo, url, policy.page === false ? '/' : '/commands')
   return handleDashboardOAuth(event, url, clientId, {
     audience: 'reference',
-    landing: returnPath(getQuery(event).returnTo, url, policy.page === false ? '/' : '/commands'),
+    landing: isDiscordLocale(locale) ? `${landing}?locale=${locale}` : landing,
     sharedGuilds,
   })
 }

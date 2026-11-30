@@ -11,12 +11,20 @@ import { MiddlewareError } from '../src/runtime/server/utils/defineMiddleware'
 import { cooldown } from '../src/runtime/server/utils/middleware/cooldown'
 import { requireRole } from '../src/runtime/server/utils/middleware/requireRole'
 import { reply } from '../src/runtime/server/utils/reply'
+import { useDiscordI18n } from '../src/runtime/server/utils/useDiscordI18n'
 
 const hooks = vi.hoisted(() => ({ callHook: vi.fn(), hook: vi.fn() }))
 vi.mock('nitropack/runtime', () => ({
   useNitroApp: () => ({ hooks }),
   useRuntimeConfig: () => ({ discord: { interactionTimeout: 0 } }),
 }))
+vi.mock('discord/i18n', async () => {
+  const { createDiscordTranslator } = await import('../src/runtime/translation')
+  return { default: createDiscordTranslator({
+    fallbackLocale: 'en',
+    messages: { en: { welcome: 'Hello, {name}!' }, ja: { welcome: '{name}さん、こんにちは！' } },
+  }) }
+})
 
 const user = { id: '100000000000000002', username: 'reader', discriminator: '0', avatar: null }
 const command: SlashCommandRuntime = { name: 'search', path: 'search.ts', description: 'Search', parents: [], options: [] }
@@ -71,7 +79,7 @@ describe('discord gateway interaction contracts', () => {
     })
   }
 
-  function registerAutocomplete(autocomplete: () => ApplicationCommandOptionChoiceData[] | Promise<ApplicationCommandOptionChoiceData[]>) {
+  function registerAutocomplete(autocomplete: () => ApplicationCommandOptionChoiceData[] | Promise<ApplicationCommandOptionChoiceData[]>, locale = 'en-US') {
     bot.addSlashCommand({
       ...command,
       options: [{ type: ApplicationCommandOptionType.String, name: 'query', varname: 'query', required: true, description: 'Search', hasAutocomplete: true }],
@@ -79,8 +87,59 @@ describe('discord gateway interaction contracts', () => {
     })
     return incoming(AutocompleteInteraction, InteractionType.ApplicationCommandAutocomplete, {
       options: [{ name: 'query', type: ApplicationCommandOptionType.String, value: 'a', focused: true }],
-    })
+    }, { locale })
   }
+
+  it('keeps user and guild translators bound to concurrent Discord invocations across await', async () => {
+    expect(() => useDiscordI18n()).toThrow(/active Discord interaction/)
+    const waiting = Promise.withResolvers<void>()
+    const started = Promise.withResolvers<void>()
+    bot.addSlashCommand({ ...command, async execute() {
+      const { t, locale } = useDiscordI18n()
+      if (locale === 'ja') {
+        started.resolve()
+        await waiting.promise
+      }
+      const guild = useDiscordI18n({ audience: 'guild' })
+      return [t('welcome', { name: 'Ada' }), guild.locale].join(' / ')
+    } })
+    const ja = bot.dispatchInteraction(incoming(ChatInputCommandInteraction, InteractionType.ApplicationCommand, {}, { locale: 'ja', guild_locale: 'en-GB' }))
+    await started.promise
+    const en = await bot.dispatchInteraction(incoming(ChatInputCommandInteraction, InteractionType.ApplicationCommand, {}, { locale: 'en-US' }))
+    waiting.resolve()
+    const result = await ja
+    expect([en.status, result.status]).toEqual(['ok', 'ok'])
+    const texts = vi.mocked(sdk.rest.post).mock.calls.map(([, options]) => (options!.body as { data: { content: string } }).data.content)
+    expect(texts).toEqual(['Hello, Ada! / en', 'Adaさん、こんにちは！ / en'])
+    en.dispose()
+    result.dispose()
+  })
+
+  it('exposes the caller’s locale in context menus and autocomplete handlers', async () => {
+    bot.addContextMenus([{ type: 'user', name: 'Greet', async execute() {
+      await Promise.resolve()
+      return useDiscordI18n({ audience: 'guild' }).t('welcome', { name: 'Ada' })
+    } }])
+    const menu = await bot.dispatchInteraction(incoming(UserContextMenuCommandInteraction, InteractionType.ApplicationCommand, {
+      name: 'Greet',
+      type: ApplicationCommandType.User,
+      target_id: user.id,
+      resolved: { users: { [user.id]: user } },
+    }, { locale: 'ja' }))
+    const complete = await bot.dispatchInteraction(registerAutocomplete(async () => {
+      await Promise.resolve()
+      return [{ name: useDiscordI18n().t('welcome', { name: 'Ada' }), value: 'id' }]
+    }, 'ja'))
+    expect([menu.status, complete.status]).toEqual(['ok', 'ok'])
+    expect(sdk.rest.post).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      body: { type: InteractionResponseType.ChannelMessageWithSource, data: expect.objectContaining({ content: 'Adaさん、こんにちは！' }) },
+    }))
+    expect(sdk.rest.post).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      body: { type: InteractionResponseType.ApplicationCommandAutocompleteResult, data: { choices: [{ name: 'Adaさん、こんにちは！', value: 'id' }] } },
+    }))
+    menu.dispose()
+    complete.dispose()
+  })
 
   it.each([
     [0, '0 bytes'],

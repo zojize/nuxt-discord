@@ -31,6 +31,14 @@ export async function checkDashboardCommands(baseURL) {
     }
   }
   assert.deepEqual(await suggest('greet', 'name', 'A'), demoSuggestions('greet', 'name', 'A'))
+  const localized = await post('autocomplete', { command: 'greet', option: 'name', value: 'ア', locale: 'ja' })
+  assert.deepEqual(localized, [{ name: 'アリス', value: 'Alice' }])
+  const replies = await Promise.all(['ja', 'en-US', 'de'].map(locale => post('test', { name: 'greet', locale, options: { style: 'formal', name: 'Alice' } })))
+  assert.deepEqual(replies.map(result => result.response), ['Aliceさん、こんにちは。', 'Good day, Alice.', 'Good day, Alice.'])
+  for (const [route, args] of [['test', { name: 'greet' }], ['autocomplete', { command: 'greet', option: 'name' }]]) {
+    const error = await post(route, { ...args, locale: 'banana' }, 400)
+    assert.equal(error.statusMessage, 'Invalid Discord locale.')
+  }
   assert.deepEqual(await suggest('group nested search', 'query', 'Ne'), [{ name: 'Ne result', value: 'Ne' }])
   assert.deepEqual(await suggest('group nested search', 'query', 'Ne', { category: 'books', detailed: 'true' }), [{ name: 'Ne books (en-US)', value: 'Ne' }])
   const failed = await post('autocomplete', { command: 'group nested search', option: 'query', value: 'Ne', options: { detailed: 'invalid' } }, 422)

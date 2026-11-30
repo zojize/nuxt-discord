@@ -1,6 +1,11 @@
-import type { ContextMenu, DiscordCommandReference, DiscordReferenceOption, DiscordReferenceOptions, NuxtDiscordOptions, SlashCommand, SlashCommandOption, SlashCommandSubcommand, SlashCommandSubcommandGroup } from '../types'
+import type { LocalizationMap } from 'discord.js'
+import type { DiscordLocale } from '../runtime/localization'
+import type { ReferenceSource } from '../runtime/reference/project'
+import type { ContextMenu, DiscordReferenceOption, DiscordReferenceOptions, NuxtDiscordOptions, SlashCommand, SlashCommandOption, SlashCommandSubcommand, SlashCommandSubcommandGroup } from '../types'
 import { ApplicationCommandOptionType } from 'discord.js'
 import { configuredOrigin, dashboardCommandsPath } from '../runtime/dashboard/urls'
+import { isDiscordLocale } from '../runtime/localization'
+import { localizeReference } from '../runtime/reference/project'
 
 export function resolveReference(options: NuxtDiscordOptions['reference']) {
   if (options === undefined || options === false)
@@ -42,37 +47,56 @@ function restricted(item: Command | ContextMenu) {
     || ('defaultMemberPermissions' in item && item.defaultMemberPermissions != null))
 }
 
-function projectOption(option: SlashCommandOption): DiscordReferenceOption {
-  const type = ApplicationCommandOptionType[option.type].toLowerCase() as DiscordReferenceOption['type']
-  return {
-    name: option.name,
-    description: option.description,
-    type,
-    required: option.required,
-    hasAutocomplete: option.hasAutocomplete,
-    ...'min' in option && { min: option.min },
-    ...'max' in option && { max: option.max },
-    ...'minLength' in option && { minLength: option.minLength },
-    ...'maxLength' in option && { maxLength: option.maxLength },
-    ...'choices' in option && { choices: option.choices?.map(({ name, value }) => ({ name, value })) },
+export function collectReferenceSource(commands: Command[], menus: ContextMenu[], access: DiscordReferenceOptions['access']): ReferenceSource {
+  const availableLocales = new Set<DiscordLocale>()
+  function translations(map?: LocalizationMap) {
+    for (const [key, value] of Object.entries(map ?? {})) {
+      if (isDiscordLocale(key) && value)
+        availableLocales.add(key)
+    }
+    return map
   }
-}
-
-export function projectReference(commands: Command[], menus: ContextMenu[], access: DiscordReferenceOptions['access']): DiscordCommandReference {
-  function leaves(tree: Command[], prefix = ''): DiscordCommandReference['commands'] {
-    return tree.flatMap((command) => {
+  function nameFields(item: { name: string, nameLocalizations?: LocalizationMap }) {
+    return { name: item.name, nameLocalizations: translations(item.nameLocalizations) }
+  }
+  function projectOption(option: SlashCommandOption) {
+    return {
+      ...nameFields(option),
+      description: option.description,
+      descriptionLocalizations: translations(option.descriptionLocalizations),
+      type: ApplicationCommandOptionType[option.type].toLowerCase() as DiscordReferenceOption['type'],
+      required: option.required,
+      hasAutocomplete: option.hasAutocomplete,
+      ...'min' in option && { min: option.min },
+      ...'max' in option && { max: option.max },
+      ...'minLength' in option && { minLength: option.minLength },
+      ...'maxLength' in option && { maxLength: option.maxLength },
+      ...'choices' in option && { choices: option.choices?.map(choice => ({ name: choice.name, value: choice.value, nameLocalizations: translations(choice.name_localizations ?? undefined) })) },
+    }
+  }
+  function leaves(tree: Command[], parents: Command[] = []): ReferenceSource['commands'] {
+    return tree.flatMap((command): ReferenceSource['commands'] => {
       if (access !== 'private' && restricted(command))
         return []
-      const name = prefix + command.name
-      return command.subcommands.length
-        ? leaves(command.subcommands, `${name} `)
-        : [{ name, description: command.description, options: command.options.map(projectOption) }]
+      const path = [...parents, command]
+      if (command.subcommands.length)
+        return leaves(command.subcommands, path)
+      return [{
+        segments: path.map(nameFields),
+        description: command.description,
+        descriptionLocalizations: translations(command.descriptionLocalizations),
+        options: command.options.map(projectOption),
+      }]
     })
   }
   return {
-    commands: leaves(commands).sort((a, b) => a.name.localeCompare(b.name)),
+    commands: leaves(commands),
     menus: menus.filter(menu => access === 'private' || !restricted(menu))
-      .map(({ name, type }) => ({ name, type }))
-      .sort((a, b) => a.name.localeCompare(b.name)),
+      .map(menu => ({ ...nameFields(menu), type: menu.type })),
+    availableLocales: [...availableLocales].sort(),
   }
+}
+
+export function projectReference(commands: Command[], menus: ContextMenu[], access: DiscordReferenceOptions['access'], locale?: DiscordLocale) {
+  return localizeReference(collectReferenceSource(commands, menus, access), locale)
 }

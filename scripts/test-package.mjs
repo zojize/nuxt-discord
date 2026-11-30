@@ -57,6 +57,8 @@ try {
   for (const name of ['ping', 'add', 'reverse', 'greet', 'counter', 'feedback', 'userinfo']) {
     cpSync(join(root, 'playground/discord/commands', `${name}.ts`), join(app, 'discord/commands', `${name}.ts`))
   }
+  cpSync(join(root, 'playground/discord/i18n.ts'), join(app, 'discord/i18n.ts'))
+  run('bun', ['add', `vue-i18n@${pkg.peerDependencies['vue-i18n']}`], app)
   run(process.execPath, [join(root, 'scripts/test-command-hmr.mjs'), app], app)
 }
 finally {

@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { planRegistrations } from '../src/runtime/registration'
 import collectContextMenus, { processContextMenuFile } from '../src/utils/collectContextMenus'
 
 function createMockContext(contextMenuDir: string): NuxtDiscordContext {
@@ -163,6 +164,22 @@ export default () => {}
       expect(ctx.contextMenus.find(m => m.name === 'A')!.type).toBe('user')
       expect(ctx.contextMenus.find(m => m.name === 'B')!.type).toBe('message')
       expect(ctx.contextMenus.find(m => m.name === 'c')!.type).toBe('user')
+    })
+
+    it('registers names by source and preserves middleware visibility when using localized menu options', () => {
+      writeFile(contextMenuDir, 'person.ts', `/** @name.es-419 Ver */
+export default defineUserContextMenu('Inspect', () => {}, { nameLocalizations: { ja: '表示' } })`)
+      writeFile(contextMenuDir, 'message.ts', `export default defineMessageContextMenu('Inspect', () => {}, { middleware: [ownerOnly], nameLocalizations: { ja: '検査' } })`)
+      writeFile(path.join(tmpDir, 'discord/locales'), 'ja.json', JSON.stringify({ 'context-menus/person': { name: '調べる' } }))
+      collectContextMenus(ctx)
+      const menus = ctx.contextMenus
+      expect(menus.find(menu => menu.type === 'user')?.hasRuntimeMiddleware).toBeUndefined()
+      expect(menus.find(menu => menu.type === 'message')?.hasRuntimeMiddleware).toBe(true)
+      const plan = planRegistrations([], menus.map(menu => ({ ...menu, execute: () => {} })), [])
+      expect(plan.scopes.get('global')?.map(row => row.body)).toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: 'Inspect', type: 2, name_localizations: { 'ja': '調べる', 'es-419': 'Ver' } }),
+        expect.objectContaining({ name: 'Inspect', type: 3, name_localizations: { ja: '検査' } }),
+      ]))
     })
 
     it('should handle empty directory', () => {

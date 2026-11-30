@@ -85,7 +85,8 @@ export interface DispatchResult {
 }
 
 export function useInteraction(): ChatInputCommandInteraction | null {
-  return currentInvocation()?.interaction ?? null
+  const interaction = currentInvocation()?.interaction
+  return interaction?.isChatInputCommand() ? interaction : null
 }
 
 export function setCurrentChannel(channel: TextBasedChannel | null) {
@@ -243,6 +244,10 @@ export class DiscordClient {
     this.#contextMenus.push(...menus)
   }
 
+  public replaceContextMenus(menus: (ContextMenuDefinition & { name: string })[]) {
+    this.#contextMenus = [...menus]
+  }
+
   public getContextMenus() {
     return this.#contextMenus
   }
@@ -277,7 +282,7 @@ export class DiscordClient {
         cancelAcknowledgement = scheduleAcknowledgement(interaction, command?.defer, !options.simulation)
         scope.run(() => onScopeDispose(cancelAcknowledgement!))
       }
-      await runInvocation(scope, { channel: interaction.channel as TextBasedChannel | null, interaction: interaction.isChatInputCommand() ? interaction : undefined, middleware }, async () => {
+      await runInvocation(scope, { channel: interaction.channel as TextBasedChannel | null, interaction, middleware }, async () => {
         if (!options.simulation && type !== 'autocomplete')
           await this.#nitro.hooks.callHook('discord:interaction:before', ctx)
         if (interaction.isUserContextMenuCommand() || interaction.isMessageContextMenuCommand()) {

@@ -1,0 +1,9 @@
+{
+  "ping": {
+    "name": "ピン",
+    "description": "応答を確認します",
+    "options": {
+      "style": { "name": "形式", "description": "返信の形式を選びます" }
+    }
+  }
+}

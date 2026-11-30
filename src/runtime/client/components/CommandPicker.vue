@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import type { LocalizationMap } from 'discord.js'
 import { useTemplateRef, watch } from 'vue'
 import ChatAvatar from './ChatAvatar.vue'
 
 export interface PickerItem {
+  defaultName?: string
+  nameLocalizations?: LocalizationMap | null
   name: string
   value: string
   commandGuildId?: string | null

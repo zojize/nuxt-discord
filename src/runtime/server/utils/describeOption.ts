@@ -1,4 +1,4 @@
-import type { APIApplicationCommandOptionChoice, ApplicationCommandOptionChoiceData, AutocompleteInteraction } from 'discord.js'
+import type { APIApplicationCommandOptionChoice, ApplicationCommandOptionChoiceData, AutocompleteInteraction, LocalizationMap } from 'discord.js'
 import type { integer, SlashCommandOptionType } from '../../../types'
 
 export interface DescribeOptionOptionsBase {
@@ -7,7 +7,11 @@ export interface DescribeOptionOptionsBase {
 
   /** A brief description of the command. */
   description?: string
+  nameLocalizations?: LocalizationMap
+  descriptionLocalizations?: LocalizationMap
 }
+
+type LocalizedChoice<T extends string | number> = APIApplicationCommandOptionChoice<T> & { nameLocalizations?: LocalizationMap }
 
 type MaybePromise<T> = T | Promise<T>
 
@@ -23,7 +27,7 @@ export interface IntegerOption<T extends number = number> extends DescribeOption
   max?: number
 
   /** An array of choices for the integer option. */
-  choices?: APIApplicationCommandOptionChoice<T>[]
+  choices?: LocalizedChoice<T>[]
 
   /** A function to handle autocomplete for the integer option. */
   autocomplete?: AutocompleteFunction
@@ -37,7 +41,7 @@ export interface NumberOption<T extends number = number> extends DescribeOptionO
   max?: number
 
   /** An array of choices for the number option. */
-  choices?: APIApplicationCommandOptionChoice<T>[]
+  choices?: LocalizedChoice<T>[]
 
   /** A function to handle autocomplete for the number option. */
   autocomplete?: AutocompleteFunction
@@ -51,7 +55,7 @@ export interface StringOption<T extends string = string> extends DescribeOptionO
   maxLength?: number
 
   /** An array of choices for the string option. */
-  choices?: APIApplicationCommandOptionChoice<T>[]
+  choices?: LocalizedChoice<T>[]
 
   /** A function to handle autocomplete for the string option. */
   autocomplete?: AutocompleteFunction
@@ -63,10 +67,10 @@ export type DescribeOptionOptions
     | StringOption
 
 export type NarrowedDescribeOptionOptions<T extends SlashCommandOptionType>
-  = T extends integer ? IntegerOption<T>
-    : T extends number ? NumberOption<T>
-      : T extends string ? StringOption<T>
-        : never
+  = [T] extends [integer] ? IntegerOption
+    : [T] extends [number] ? NumberOption<Extract<T, number>>
+        : [T] extends [string] ? StringOption<Extract<T, string>>
+            : DescribeOptionOptionsBase
 
 /**
  * A compiler macro that describes a slash command option. Used for defining

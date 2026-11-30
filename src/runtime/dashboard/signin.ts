@@ -1,3 +1,4 @@
+import type { DiscordLocale } from '../localization'
 import { dashboardCommandsPath } from './urls'
 
 function page(heading: string, action: string) {
@@ -34,8 +35,9 @@ function page(heading: string, action: string) {
 </html>`
 }
 
-export function renderSignInPage(path: string): string {
-  const login = path === dashboardCommandsPath ? '/__discord-auth/login?view=commands' : '/__discord-auth/login'
+export function renderSignInPage(path: string, locale?: DiscordLocale): string {
+  const commandsQuery = locale ? `?view=commands&amp;locale=${locale}` : '?view=commands'
+  const login = path === dashboardCommandsPath ? `/__discord-auth/login${commandsQuery}` : '/__discord-auth/login'
   return page('Sign in to the dashboard', `<a class="action" href="${login}">Sign in with Discord</a>`)
 }
 
@@ -43,8 +45,9 @@ export function renderAccessDeniedPage(): string {
   return page('This account doesn’t have dashboard access', '<form method="post" action="/__discord-auth/logout"><button class="action" type="submit">Use another Discord account</button></form>')
 }
 
-export function renderReferenceAccessPage(status: 401 | 403) {
+export function renderReferenceAccessPage(status: 401 | 403, locale?: DiscordLocale) {
+  const query = locale ? `?locale=${encodeURIComponent(locale)}` : ''
   return status === 401
-    ? page('Sign in to the command reference', '<a class="action" href="/__discord-reference/login">Sign in with Discord</a>')
-    : page('This account doesn’t have access to the command reference', '<form method="post" action="/__discord-reference/logout"><button class="action" type="submit">Use another Discord account</button></form>')
+    ? page('Sign in to the command reference', `<a class="action" href="/__discord-reference/login${query}">Sign in with Discord</a>`)
+    : page('This account doesn’t have access to the command reference', `<form method="post" action="/__discord-reference/logout${query}"><button class="action" type="submit">Use another Discord account</button></form>`)
 }

@@ -1,6 +1,16 @@
-import type { MessageContextMenuCommandInteraction, UserContextMenuCommandInteraction } from 'discord.js'
+import type { LocalizationMap, MessageContextMenuCommandInteraction, UserContextMenuCommandInteraction } from 'discord.js'
 
-interface MenuOptions { middleware?: import('./defineMiddleware').MiddlewareDefinition[] }
+interface MenuOptions {
+  middleware?: import('./defineMiddleware').MiddlewareDefinition[]
+  nameLocalizations?: LocalizationMap
+}
+
+function menuFields(options?: MenuOptions) {
+  return {
+    ...(options?.nameLocalizations && { nameLocalizations: options.nameLocalizations }),
+    ...(options?.middleware && { middlewareEntries: options.middleware }),
+  }
+}
 
 export type ContextMenuDefinition = ({
   type: 'user'
@@ -10,7 +20,7 @@ export type ContextMenuDefinition = ({
   type: 'message'
   name?: string
   execute: (interaction: MessageContextMenuCommandInteraction) => unknown
-}) & { guilds?: true | string[], middlewareEntries?: MenuOptions['middleware'] }
+}) & { nameLocalizations?: LocalizationMap, guilds?: true | string[], middlewareEntries?: MenuOptions['middleware'] }
 
 /**
  * Define a user context menu command (right-click on a user).
@@ -27,15 +37,18 @@ export type ContextMenuDefinition = ({
  *   await interaction.reply(interaction.targetUser.tag)
  * })
  */
+export function defineUserContextMenu(handler: (interaction: UserContextMenuCommandInteraction) => unknown, options?: MenuOptions): ContextMenuDefinition
+export function defineUserContextMenu(name: string, handler: (interaction: UserContextMenuCommandInteraction) => unknown, options?: MenuOptions): ContextMenuDefinition
 export function defineUserContextMenu(
-  nameOrExecute: string | ((interaction: UserContextMenuCommandInteraction) => unknown),
-  execute?: (interaction: UserContextMenuCommandInteraction) => unknown,
+  nameOrHandler: string | ((interaction: UserContextMenuCommandInteraction) => unknown),
+  handlerOrOptions?: MenuOptions | ((interaction: UserContextMenuCommandInteraction) => unknown),
   options?: MenuOptions,
 ): ContextMenuDefinition {
-  if (typeof nameOrExecute === 'string') {
-    return { type: 'user', name: nameOrExecute, execute: execute!, ...(options?.middleware && { middlewareEntries: options.middleware }) }
-  }
-  return { type: 'user', execute: nameOrExecute }
+  if (typeof nameOrHandler === 'string' && typeof handlerOrOptions === 'function')
+    return { type: 'user', name: nameOrHandler, execute: handlerOrOptions, ...menuFields(options) }
+  if (typeof nameOrHandler === 'function' && typeof handlerOrOptions !== 'function')
+    return { type: 'user', execute: nameOrHandler, ...menuFields(handlerOrOptions) }
+  throw new TypeError('Expected a user context menu handler')
 }
 
 /**
@@ -53,13 +66,16 @@ export function defineUserContextMenu(
  *   await interaction.reply(interaction.targetMessage.url)
  * })
  */
+export function defineMessageContextMenu(handler: (interaction: MessageContextMenuCommandInteraction) => unknown, options?: MenuOptions): ContextMenuDefinition
+export function defineMessageContextMenu(name: string, handler: (interaction: MessageContextMenuCommandInteraction) => unknown, options?: MenuOptions): ContextMenuDefinition
 export function defineMessageContextMenu(
-  nameOrExecute: string | ((interaction: MessageContextMenuCommandInteraction) => unknown),
-  execute?: (interaction: MessageContextMenuCommandInteraction) => unknown,
+  nameOrHandler: string | ((interaction: MessageContextMenuCommandInteraction) => unknown),
+  handlerOrOptions?: MenuOptions | ((interaction: MessageContextMenuCommandInteraction) => unknown),
   options?: MenuOptions,
 ): ContextMenuDefinition {
-  if (typeof nameOrExecute === 'string') {
-    return { type: 'message', name: nameOrExecute, execute: execute!, ...(options?.middleware && { middlewareEntries: options.middleware }) }
-  }
-  return { type: 'message', execute: nameOrExecute }
+  if (typeof nameOrHandler === 'string' && typeof handlerOrOptions === 'function')
+    return { type: 'message', name: nameOrHandler, execute: handlerOrOptions, ...menuFields(options) }
+  if (typeof nameOrHandler === 'function' && typeof handlerOrOptions !== 'function')
+    return { type: 'message', execute: nameOrHandler, ...menuFields(handlerOrOptions) }
+  throw new TypeError('Expected a message context menu handler')
 }

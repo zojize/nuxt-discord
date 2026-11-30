@@ -9,7 +9,7 @@ export default defineEventHandler(async (event) => {
     return []
   const result = await simulateInteraction(
     useDiscordClient(),
-    { name: body.command, commandGuildId: body.commandGuildId, options: body.options },
+    { name: body.command, commandGuildId: body.commandGuildId, locale: body.locale, options: body.options },
     { option: body.option, value: body.value ?? '' },
   )
   if (!result.ok)

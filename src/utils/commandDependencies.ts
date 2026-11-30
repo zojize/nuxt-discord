@@ -16,7 +16,7 @@ export function captureCommandImports(rootDir: string, buildDir: string, runtime
       order: 'post',
       async handler(code, id) {
         const projectFile = id.startsWith(rootDir + path.sep) && !id.startsWith(buildDir + path.sep) && !id.includes('/node_modules/')
-        if (!projectFile && !id.startsWith(runtimeDir + path.sep) && !id.endsWith('discord/slashCommands'))
+        if (!projectFile && !id.startsWith(runtimeDir + path.sep) && !id.endsWith('discord/slashCommands') && !id.endsWith('discord/contextMenus'))
           return
         // Nitro has already injected auto-imports. Include literal import()
         // expressions and re-exports as well as static imports.

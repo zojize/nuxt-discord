@@ -66,6 +66,37 @@ async function waitForReferenceMenu(name, visible) {
   }
   throw new Error(`Reference menu "${name}" did not become ${visible ? 'visible' : 'hidden'}`)
 }
+
+async function checkLocaleChanges() {
+  const dir = join(app, 'discord/locales')
+  await mkdir(dir, { recursive: true })
+  const file = join(dir, 'ja.json')
+  const base = `http://127.0.0.1:${port}`
+  async function expectLabels(optionName, menuName) {
+    const deadline = Date.now() + 15000
+    do {
+      const response = await fetch(`${base}/api/discord/reference?locale=ja`)
+      assert.equal(response.status, 200)
+      const catalog = await response.json()
+      const search = catalog.commands.find(command => command.name === 'group nested search')
+      const menu = catalog.menus.find(menu => menu.name === 'Reference Details')
+      if (search?.options.find(option => option.name === 'query')?.displayName === optionName && menu?.displayName === menuName)
+        return
+      await setTimeout(150)
+    } while (Date.now() < deadline)
+    throw new Error(`Locale edit was not reflected by the reference: ${optionName}, ${menuName}`)
+  }
+  const save = (option, menu) => writeFile(file, JSON.stringify({
+    'commands/group/nested/search': { options: { query: { name: option } } },
+    'context-menus/reference-details': { name: menu },
+  }))
+  await save('質問', '情報')
+  await expectLabels('質問', '情報')
+  await save('検索', '詳細')
+  await expectLabels('検索', '詳細')
+  await unlink(file)
+  await expectLabels('query', 'Reference Details')
+}
 async function checkDashboardStyles() {
   const page = await fetch(`http://127.0.0.1:${port}/discord/slash-commands`)
   assert.equal(page.status, 200)
@@ -132,6 +163,8 @@ try {
   await waitForReferenceMenu('Reference Details', false)
   await writeFile(menu, menuSource)
   await waitForReferenceMenu('Reference Details', true)
+  await checkLocaleChanges()
+  assert.equal(await probe('ten'), '44')
   await unlink(menu)
   await waitForReferenceMenu('Reference Details', false)
   console.log('Gacha command HMR passed: 1 → 11 → edit → 12 → 22')

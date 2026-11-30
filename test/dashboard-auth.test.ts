@@ -42,6 +42,8 @@ describe('private dashboard origin', () => {
   it.each([
     ['/discord', '/__discord-auth/login'],
     ['/discord/slash-commands', '/__discord-auth/login?view=commands'],
+    ['/discord/slash-commands?locale=ja', '/__discord-auth/login?view=commands&amp;locale=ja'],
+    ['/discord/slash-commands?locale=unknown', '/__discord-auth/login?view=commands'],
   ])('offers Discord sign-in when navigating to %s from another site', async (path, login) => {
     const headers = { 'accept': 'text/html', 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }
     // Node Fetch sets its own fetch mode. Send the actual navigation headers.

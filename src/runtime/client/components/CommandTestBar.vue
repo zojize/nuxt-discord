@@ -1,32 +1,17 @@
 <script lang="ts" setup>
+import type { DiscordLocale } from '../../localization'
+import type { TesterChoice, TesterCommand } from '../testerCommands'
 import type { PickerItem } from './CommandPicker.vue'
 import type { ChatEntry } from './CommandTranscript.vue'
 import { computed, nextTick, reactive, ref, useId, watch } from 'vue'
+import { resolveDiscordLabel } from '../../localization'
+import { exactTesterCommand, findTesterRegistration, matchTesterCommands, selectedSuggestionLabel, testerCommandRows, testerGroupQuery, testerPickerItems } from '../testerCommands'
 import { useCommandSuggestions } from '../useCommandSuggestions'
 import { useComposerViewport } from '../useComposerViewport'
 import ChatAvatar from './ChatAvatar.vue'
 import CommandPicker from './CommandPicker.vue'
 import CommandTranscript from './CommandTranscript.vue'
 
-interface Option {
-  name: string
-  description: string
-  required: boolean
-  type: number
-  choices?: { name: string, value: string | number }[]
-  minLength?: number
-  maxLength?: number
-  min?: number
-  max?: number
-  hasAutocomplete?: boolean
-}
-interface Command {
-  commandGuildId?: string | null
-  name: string
-  description: string
-  options: Option[]
-  subcommands?: Command[]
-}
 interface TestResult {
   ephemeral?: boolean
   ok: boolean
@@ -37,16 +22,18 @@ interface TestResult {
   error?: string
 }
 interface TestRequest {
+  locale?: DiscordLocale
   commandGuildId?: string | null
   name: string
   options: Record<string, string>
 }
 const props = defineProps<{
-  commands: Command[]
+  commands: TesterCommand[]
+  locale?: DiscordLocale
   channel?: boolean
   search?: string
   pinned?: boolean
-  suggest?: (command: string, option: string, value: string) => NonNullable<Option['choices']>
+  suggest?: (command: string, option: string, value: string) => TesterChoice[]
   execute?: (body: TestRequest) => TestResult | Promise<TestResult>
 }>()
 const id = useId()
@@ -54,10 +41,11 @@ const viewportStyle = useComposerViewport()
 const input = ref<HTMLInputElement>()
 const query = ref('')
 const open = ref(false)
-const command = ref<Command>()
-const groupFilter = ref<{ prefix: string, commandGuildId?: string | null }>()
+type Registration = Pick<TesterCommand, 'name' | 'commandGuildId' | 'path'>
+const selected = ref<Registration>()
+const groupFilter = ref<Registration>()
 const values = ref<Record<string, string>>({})
-const selectedChoices = ref<Record<string, PickerItem>>({})
+const selectedChoices = ref<Record<string, PickerItem & { locale?: DiscordLocale }>>({})
 const fields = new Map<string, HTMLInputElement>()
 const optionalButton = ref<HTMLButtonElement>()
 const runButton = ref<HTMLButtonElement>()
@@ -73,23 +61,15 @@ const emojiChoices = ['😀', '😂', '❤️', '👍', '🎉', '👋', '✨', '
 
 const showChoices = ref(true)
 
-function leaves(commands: Command[], prefix = '', parentGuild?: string | null): Command[] {
-  return commands.flatMap((cmd) => {
-    const name = prefix + cmd.name
-    const commandGuildId = prefix ? parentGuild : cmd.commandGuildId
-    return cmd.subcommands?.length ? leaves(cmd.subcommands, `${name} `, commandGuildId) : [{ ...cmd, name, commandGuildId }]
-  })
-}
-const commands = computed(() => leaves(props.commands))
-const duplicateNames = computed(() => {
-  const seen = new Set<string>()
-  const duplicates = new Set<string>()
-  for (const cmd of commands.value) {
-    if (seen.has(cmd.name))
-      duplicates.add(cmd.name)
-    seen.add(cmd.name)
-  }
-  return duplicates
+const rows = computed(() => testerCommandRows(props.commands, props.locale))
+const commands = computed(() => rows.value.filter(cmd => !cmd.subcommands?.length))
+const command = computed(() => findTesterRegistration(commands.value, selected.value))
+const group = computed(() => findTesterRegistration(rows.value, groupFilter.value))
+const groupPrefix = computed(() => group.value && `/${group.value.displayName} `)
+const pickerCommands = computed(() => testerPickerItems(commands.value))
+watch([groupPrefix, groupFilter], ([current, group], [previous, previousGroup]) => {
+  if (group === previousGroup)
+    query.value = testerGroupQuery(query.value, previous, current)
 })
 const visibleOptions = computed(() => command.value?.options.filter(o => o.required || addedOptions.value.includes(o.name)) ?? [])
 const remainingOptions = computed(() => command.value?.options.filter(o => !o.required && !addedOptions.value.includes(o.name)) ?? [])
@@ -100,35 +80,31 @@ const suggestionRequest = computed(() => {
   const cmd = command.value
   const opt = option.value
   if (cmd && opt?.hasAutocomplete && !opt.choices?.length && showChoices.value && !pickingOption.value) {
-    return { command: cmd.name, commandGuildId: cmd.commandGuildId, option: opt.name, value: searchText.value, options: { ...values.value } }
+    return { command: cmd.name, commandGuildId: cmd.commandGuildId, option: opt.name, value: searchText.value, options: { ...values.value }, locale: props.locale }
   }
   return undefined
 })
 const { suggestions, status: suggestionStatus } = useCommandSuggestions(suggestionRequest, (body, signal) =>
   props.suggest
     ? props.suggest(body.command, body.option, body.value)
-    : $fetch<NonNullable<Option['choices']>>('/api/discord/slash-command/autocomplete', { method: 'POST', body, signal }))
-const matches = computed<PickerItem[]>(() => commands.value.filter((cmd) => {
-  const search = query.value.slice(1).toLowerCase()
-  if (groupFilter.value && search.startsWith(groupFilter.value.prefix) && cmd.commandGuildId !== groupFilter.value.commandGuildId)
-    return false
-  return search.includes(' ') ? cmd.name.startsWith(search) : cmd.name.includes(search)
-}).map(cmd => ({
-  name: `/${cmd.name}`,
-  value: cmd.name,
-  commandGuildId: cmd.commandGuildId,
-  scopeLabel: duplicateNames.value.has(cmd.name) ? cmd.commandGuildId ? `Server ${cmd.commandGuildId}` : 'Global' : undefined,
-  description: cmd.description,
-  required: cmd.options.filter(o => o.required).map(o => o.name),
-  optional: cmd.options.filter(o => !o.required).length,
-})))
+    : $fetch<TesterChoice[]>('/api/discord/slash-command/autocomplete', { method: 'POST', body, signal }))
+const matches = computed<PickerItem[]>(() => matchTesterCommands(pickerCommands.value, query.value, group.value))
 const choices = computed<PickerItem[]>(() => {
   const fixed = option.value?.choices ?? (option.value?.type === 5 ? [{ name: 'True', value: 'true' }, { name: 'False', value: 'false' }] : undefined)
-  return (fixed?.filter(c => c.name.toLowerCase().includes(searchText.value.toLowerCase())) ?? suggestions.value).map(c => ({ name: c.name, value: String(c.value) }))
+  if (fixed) {
+    return fixed.map(choice => ({ name: 'displayName' in choice ? choice.displayName : choice.name, value: String(choice.value) }))
+      .filter(choice => choice.name.toLowerCase().includes(searchText.value.toLowerCase()))
+  }
+  return suggestions.value.map(choice => ({
+    name: resolveDiscordLabel(choice.name, choice.nameLocalizations ?? choice.name_localizations, props.locale),
+    value: String(choice.value),
+    defaultName: choice.name,
+    nameLocalizations: choice.nameLocalizations ?? choice.name_localizations,
+  }))
 })
 const picking = computed(() => command.value ? pickingOption.value || (showChoices.value && !!option.value && (option.value.hasAutocomplete || !!option.value.choices?.length || option.value.type === 5)) : open.value && query.value.startsWith('/'))
 const items = computed<PickerItem[]>(() => pickingOption.value
-  ? remainingOptions.value.map(o => ({ name: o.name, value: o.name, description: o.description }))
+  ? remainingOptions.value.map(o => ({ name: o.displayName, value: o.name, description: o.displayDescription }))
   : command.value ? choices.value : matches.value)
 const pickerLabel = computed(() => {
   if (!command.value)
@@ -150,7 +126,13 @@ watch([command, option, value], () => {
   index.value = 0
 })
 function inputValue(name: string) {
-  return selectedChoices.value[name]?.name ?? values.value[name] ?? ''
+  const choice = selectedChoices.value[name]
+  if (!choice)
+    return values.value[name] ?? ''
+  const fixed = command.value?.options.find(opt => opt.name === name)?.choices?.find(c => String(c.value) === choice.value)
+  if (fixed || choice.defaultName === undefined)
+    return fixed?.displayName ?? choice.name
+  return selectedSuggestionLabel({ ...choice, name: choice.defaultName }, choice.locale, props.locale)
 }
 function updateValue(name: string, text: string) {
   delete selectedChoices.value[name]
@@ -193,7 +175,7 @@ function choose(item: PickerItem) {
   }
   if (command.value && option.value) {
     values.value[option.value.name] = item.value
-    selectedChoices.value[option.value.name] = item
+    selectedChoices.value[option.value.name] = { ...item, locale: props.locale }
     showChoices.value = false
     focusField(focusIndex.value + 1)
     return
@@ -206,12 +188,14 @@ function startCommand(name: string, commandGuildId?: string | null) {
   if (!leaf) {
     if (leavesInScope.some(cmd => cmd.name.startsWith(`${name} `))) {
       browse()
-      groupFilter.value = { prefix: `${name} `, commandGuildId }
-      query.value = `/${name} `
+      const parent = rows.value.find(cmd => cmd.name === name && cmd.commandGuildId === commandGuildId)
+      groupFilter.value = { name, path: parent?.path, commandGuildId }
+      query.value = groupPrefix.value ?? `/${name} `
     }
     return
   }
-  command.value = leaf
+  groupFilter.value = undefined
+  selected.value = { name: leaf.name, path: leaf.path, commandGuildId }
   for (const field of fields.values())
     field.setCustomValidity('')
   query.value = ''
@@ -233,7 +217,7 @@ function startCommand(name: string, commandGuildId?: string | null) {
 defineExpose({ startCommand })
 function cancel() {
   groupFilter.value = undefined
-  command.value = undefined
+  selected.value = undefined
   pickingOption.value = false
   query.value = ''
   open.value = false
@@ -287,8 +271,8 @@ async function send() {
       return
     }
   }
-  const body = { name: cmd.name, commandGuildId: cmd.commandGuildId, options: Object.fromEntries(Object.entries(values.value).filter(([,v]) => v !== '')) }
-  const invocation = { name: cmd.name, options: Object.fromEntries(Object.keys(body.options).map(name => [name, inputValue(name)])) }
+  const body = { name: cmd.name, locale: props.locale, commandGuildId: cmd.commandGuildId, options: Object.fromEntries(Object.entries(values.value).filter(([,v]) => v !== '')) }
+  const invocation = { name: cmd.displayName, options: Object.fromEntries(cmd.options.filter(opt => Object.hasOwn(body.options, opt.name)).map(opt => [opt.displayName, inputValue(opt.name)])) }
   const entry = reactive<ChatEntry>({ id: ++sequence, at: new Date(), invocation, state: 'pending', messages: [] })
   entries.value.push(entry)
   cancel()
@@ -325,7 +309,7 @@ function keydown(e: KeyboardEvent) {
   if (e.isComposing)
     return
   if (!command.value && picking.value && e.key === ' ') {
-    const exact = matches.value[index.value]?.name === query.value ? matches.value[index.value] : matches.value.find(item => item.name === query.value)
+    const exact = exactTesterCommand(matches.value, index.value, query.value)
     if (!exact)
       return
     e.preventDefault()
@@ -398,7 +382,7 @@ function setField(name: string, el: unknown) {
       <CommandPicker v-if="picking" :id="id" :label="pickerLabel" :status="pickerStatus" :loading="suggestionStatus === 'loading'" :commands="!command" :searching="!command && query.length > 1" :index="index" :items="items" @choose="choose" @highlight="index = $event" />
       <div class="rounded-lg border border-chat-line bg-chat-field">
         <div v-if="command" class="flex min-h-9 items-center gap-2 rounded-t-lg border-b border-chat-line bg-chat-panel px-4 text-sm text-chat-muted">
-          <strong class="text-chat-text">{{ option?.name ?? `/${command.name}` }}</strong>{{ option?.description ?? command.description }}
+          <strong class="text-chat-text">{{ option?.displayName ?? `/${command.displayName}` }}</strong>{{ option?.displayDescription ?? command.displayDescription }}
           <button type="button" aria-label="Cancel command" class="ml-auto grid size-7 cursor-pointer place-items-center rounded-full hover:text-chat-text" @click="cancel">
             <UIcon name="i-lucide-circle-x" class="size-4" />
           </button>
@@ -420,12 +404,12 @@ function setField(name: string, el: unknown) {
           <ChatAvatar v-else class="mr-2 size-[1.375rem] sm:mr-3" />
           <input v-if="!command" ref="input" v-model="query" class="min-w-0 flex-1 bg-transparent py-3 outline-none placeholder:text-chat-faint" placeholder="Message #command-testing" aria-label="Message #command-testing" role="combobox" aria-autocomplete="list" :aria-controls="picking ? id : undefined" :aria-expanded="picking" :aria-activedescendant="activeId" autocomplete="off" @input="open = true; index = 0" @focus="open = true" @blur="open = false" @keydown="keydown">
           <div v-else class="flex min-w-0 flex-1 flex-wrap items-center gap-2 py-2">
-            <strong class="font-semibold">/{{ command.name }}</strong>
+            <strong class="font-semibold">/{{ command.displayName }}</strong>
             <label v-for="(opt, i) in visibleOptions" :key="opt.name" class="inline-flex max-w-full items-stretch overflow-hidden rounded-sm border border-chat-faint/60 text-base leading-[1.375] focus-within:border-chat-link">
-              <span class="bg-chat-field px-2">{{ opt.name }}</span>
+              <span class="bg-chat-field px-2">{{ opt.displayName }}</span>
               <span class="inline-grid min-w-[1.25rem] max-w-[min(45vw,28rem)] grid-cols-[minmax(0,1fr)]">
                 <span aria-hidden="true" class="invisible col-start-1 row-start-1 whitespace-pre px-1.5">{{ inputValue(opt.name) || ' ' }}</span>
-                <input :ref="el => setField(opt.name, el)" :value="inputValue(opt.name)" size="1" :required="opt.required" :minlength="selectedChoices[opt.name] ? undefined : opt.minLength" :maxlength="selectedChoices[opt.name] ? undefined : opt.maxLength" :aria-label="opt.name" role="combobox" aria-autocomplete="list" :aria-expanded="i === focusIndex && picking && !pickingOption" :aria-controls="picking && i === focusIndex ? id : undefined" :aria-activedescendant="i === focusIndex ? activeId : undefined" class="col-start-1 row-start-1 w-full min-w-0 bg-chat-hover px-1.5 outline-none" autocomplete="off" @focus="focusOption(i)" @input="updateValue(opt.name, ($event.target as HTMLInputElement).value)" @blur="showChoices = false" @keydown="keydown">
+                <input :ref="el => setField(opt.name, el)" :value="inputValue(opt.name)" size="1" :required="opt.required" :minlength="selectedChoices[opt.name] ? undefined : opt.minLength" :maxlength="selectedChoices[opt.name] ? undefined : opt.maxLength" :aria-label="opt.displayName" role="combobox" aria-autocomplete="list" :aria-expanded="i === focusIndex && picking && !pickingOption" :aria-controls="picking && i === focusIndex ? id : undefined" :aria-activedescendant="i === focusIndex ? activeId : undefined" class="col-start-1 row-start-1 w-full min-w-0 bg-chat-hover px-1.5 outline-none" autocomplete="off" @focus="focusOption(i)" @input="updateValue(opt.name, ($event.target as HTMLInputElement).value)" @blur="showChoices = false" @keydown="keydown">
               </span>
             </label>
             <button v-if="remainingOptions.length" ref="optionalButton" type="button" role="combobox" aria-label="Add optional argument" aria-haspopup="listbox" :aria-activedescendant="pickingOption ? activeId : undefined" :aria-expanded="pickingOption" :aria-controls="pickingOption ? id : undefined" class="cursor-pointer rounded px-1 text-sm text-chat-muted hover:bg-chat-hover" @focus="showChoices = false" @blur="pickingOption = false" @click="pickingOption = !pickingOption; index = 0" @keydown="pickingOption && keydown($event)">
