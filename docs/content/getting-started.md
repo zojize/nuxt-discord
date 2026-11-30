@@ -13,7 +13,7 @@ A Nuxt module for building Discord bots with slash commands, featuring hot modul
 - **Hot reload** — Edit a command file, see it update instantly. No bot restart needed.
 - **Full type safety** — All Discord option types supported with TypeScript inference.
 - **Built-in dashboard** — View, manage, and sync commands from a web UI at `/discord/slash-commands`.
-- **Localization** — i18n via simple JSON files matching Discord's locale codes.
+- **Localization** — Translate slash command names, descriptions, and options for Discord. [Localization guide](/guide/localization)
 - **Guild commands** — Register per-guild for instant updates during development.
 
 ## Quick Example

@@ -1,10 +1,11 @@
 import type { ApplicationCommandOptionChoiceData, Interaction, MessageFlagsResolvable } from 'discord.js'
 import type { SlashCommandOption } from '../../../types'
 import type { DiscordClient } from './client'
-import { MessageFlagsBitField, ApplicationCommandOptionType as OptionType } from 'discord.js'
+import { Locale, MessageFlagsBitField, ApplicationCommandOptionType as OptionType } from 'discord.js'
 
 export interface SimulationRequest {
   name: string
+  commandGuildId?: string | null
   options?: Record<string, string | number | boolean>
 }
 
@@ -46,6 +47,34 @@ function isPrivate(payload: Payload) {
   return payload.ephemeral === true || new MessageFlagsBitField(payload.flags).has('Ephemeral')
 }
 
+function simulationOptions(definitions: SlashCommandOption[], values: SimulationRequest['options'], focus?: { option: string, value: string }) {
+  function get(name: string, required = false) {
+    const definition = definitions.find(option => option.name === name)
+    if (definition && focus?.option === name)
+      return { name, type: definition.type, value: focus.value, focused: true }
+    const raw = values && Object.hasOwn(values, name) ? values[name] : undefined
+    if (definition && raw != null)
+      return { name, type: definition.type, value: readOption(definition, raw) }
+    if (required)
+      throw new Error(`Missing option “${name}”.`)
+    return null
+  }
+  function typed(name: string, type: OptionType, required?: boolean) {
+    const option = get(name, required)
+    if (option && option.type !== type)
+      throw new Error(`Option “${name}” is not a ${OptionType[type].toLowerCase()}.`)
+    return option?.value ?? null
+  }
+  return {
+    get,
+    getString: (name: string, required?: boolean) => typed(name, OptionType.String, required),
+    getInteger: (name: string, required?: boolean) => typed(name, OptionType.Integer, required),
+    getNumber: (name: string, required?: boolean) => typed(name, OptionType.Number, required),
+    getBoolean: (name: string, required?: boolean) => typed(name, OptionType.Boolean, required),
+    getFocused: (full?: boolean) => full && focus ? get(focus.option, true) : focus?.value,
+  }
+}
+
 export async function simulateInteraction(client: DiscordClient, request: SimulationRequest, focus?: { option: string, value: string }) {
   const parts = typeof request.name === 'string' ? request.name.trim().split(/\s+/) : []
   const [name, second, third] = parts
@@ -55,7 +84,7 @@ export async function simulateInteraction(client: DiscordClient, request: Simula
   let nextMessageId = 0
   const notices = new Set<string>()
   let choices: ApplicationCommandOptionChoiceData[] = []
-  const command = name && parts.length <= 3 && client.resolveSlashCommand(name, group, leaf)
+  const command = name && parts.length <= 3 && client.resolveSlashCommand(name, group, leaf, request.commandGuildId)
   if (!command)
     return { ok: false, error: 'Unknown command.', replies: [], notices: [], choices }
 
@@ -80,12 +109,15 @@ export async function simulateInteraction(client: DiscordClient, request: Simula
   let deferredPrivate = false
   const interaction = {
     commandName: name,
+    commandGuildId: request.commandGuildId,
     createdTimestamp: Date.now(),
     user: { id: 'dashboard-preview-user', displayName: 'Dashboard preview' },
+    locale: Locale.EnglishUS,
     channel: null,
     channelId: null,
     guild: null,
     guildId: null,
+    guildLocale: null,
     member: null,
     inGuild: () => false,
     isAutocomplete: () => !!focus,
@@ -93,16 +125,9 @@ export async function simulateInteraction(client: DiscordClient, request: Simula
     isMessageContextMenuCommand: () => false,
     isUserContextMenuCommand: () => false,
     options: {
+      ...simulationOptions(command.options, request.options, focus),
       getSubcommandGroup: () => group,
       getSubcommand: () => leaf,
-      getFocused: (withName?: boolean) => withName ? { name: focus?.option, value: focus?.value } : focus?.value,
-      get(key: string) {
-        const option = command.options.find(o => o.name === key)
-        const raw = request.options?.[key]
-        if (raw == null || !option)
-          return null
-        return { name: key, type: option.type, value: readOption(option, raw) }
-      },
     },
     replied: false,
     deferred: false,

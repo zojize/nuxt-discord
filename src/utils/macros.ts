@@ -137,13 +137,11 @@ function parseLiteral(node: ts.Node): unknown {
     return node.elements.map(parseLiteral)
   }
   else if (ts.isObjectLiteralExpression(node)) {
-    return node.properties.reduce((acc, prop) => {
-      if (ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name)) {
-        const key = prop.name.escapedText as string
-        acc[key] = parseLiteral(prop.initializer)
-      }
-      return acc
-    }, {} as Record<string, unknown>)
+    return Object.fromEntries(node.properties.flatMap((prop) => {
+      if (ts.isPropertyAssignment(prop) && (ts.isIdentifier(prop.name) || ts.isStringLiteral(prop.name)))
+        return [[prop.name.text, parseLiteral(prop.initializer)]]
+      return []
+    }))
   }
 
   return undefined

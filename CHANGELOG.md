@@ -30,7 +30,7 @@
 - Register commands globally or in selected Discord servers. Localize command names, descriptions, and options with JSDoc or locale files. Command parameters now accept Discord users, channels, roles, mentionables, and attachments.
 - Open forms with `reply.modal()`. Read reactive channel properties and send messages outside an interaction with `useTextChannel()`.
 - Test commands, inspect registration changes, and follow live activity in the dashboard. The optional hosted dashboard uses Discord sign-in. Application owners and team admins and developers can manage the bot. Read-only team members can inspect it. [Dashboard setup](https://zojize.github.io/nuxt-discord/dashboard/#hosting-a-private-dashboard)
-- Try the example bot’s commands in a browser and browse the command reference generated from its source. [Playground](https://zojize.github.io/nuxt-discord/playground/) · [Example bot reference](https://zojize.github.io/nuxt-discord/example-bot/)
+- Try the example bot’s commands in a browser and browse the command reference generated from its source. [Playground](https://zojize.github.io/nuxt-discord/playground/) and [Example bot reference](https://zojize.github.io/nuxt-discord/example-bot/)
 
 ### 🩹 Fixes
 

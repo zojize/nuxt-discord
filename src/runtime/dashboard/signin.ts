@@ -7,7 +7,7 @@ function page(heading: string, action: string) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <title>${heading} · Nuxt Discord</title>
+  <title>${heading} | Nuxt Discord</title>
   <style>
     :root { color-scheme: light dark; font: 100%/1.5 system-ui, sans-serif; --bg: #f8fafc; --panel: #fff; --text: #0f172a; --muted: #475569; --line: #cbd5e1; --action: #007a47; --on-action: #fff; }
     @media (prefers-color-scheme: dark) {

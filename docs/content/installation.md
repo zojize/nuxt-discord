@@ -77,7 +77,7 @@ your-project/
 ├── discord/
 │   ├── commands/       # Slash command files
 │   │   └── ping.ts
-│   └── locales/        # i18n translations (optional)
+│   └── locales/        # slash command translations (optional)
 │       ├── ja.json
 │       └── fr.json
 ├── nuxt.config.ts

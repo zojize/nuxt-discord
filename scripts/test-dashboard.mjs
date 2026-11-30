@@ -2,18 +2,18 @@ import assert from 'node:assert/strict'
 import { demoSuggestions, playableNames, runDemo } from '../docs/utils/demo-commands.ts'
 
 export async function checkDashboardCommands(baseURL) {
-  async function post(route, body) {
+  async function post(route, body, expectedStatus = 200) {
     const response = await fetch(new URL(`/api/discord/slash-command/${route}`, baseURL), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(5000),
     })
-    assert.equal(response.status, 200, await response.clone().text())
+    assert.equal(response.status, expectedStatus, await response.clone().text())
     return response.json()
   }
   const run = (name, options = {}) => post('test', { name, options })
-  const suggest = (command, option, value) => post('autocomplete', { command, option, value })
+  const suggest = (command, option, value, options) => post('autocomplete', { command, option, value, options })
 
   const samples = {
     ping: [{}],
@@ -32,6 +32,16 @@ export async function checkDashboardCommands(baseURL) {
   }
   assert.deepEqual(await suggest('greet', 'name', 'A'), demoSuggestions('greet', 'name', 'A'))
   assert.deepEqual(await suggest('group nested search', 'query', 'Ne'), [{ name: 'Ne result', value: 'Ne' }])
+  assert.deepEqual(await suggest('group nested search', 'query', 'Ne', { category: 'books', detailed: 'true' }), [{ name: 'Ne books (en-US)', value: 'Ne' }])
+  const failed = await post('autocomplete', { command: 'group nested search', option: 'query', value: 'Ne', options: { detailed: 'invalid' } }, 422)
+  assert.equal(failed.statusMessage, 'Unable to load command suggestions.')
+
+  for (const [commandGuildId, label, value] of [[null, 'Global option', 'global'], ['100000000000000123', 'Server option', 'server']]) {
+    const choices = await post('autocomplete', { command: 'scoped', commandGuildId, option: 'query', value: '' })
+    assert.deepEqual(choices, [{ name: label, value }])
+    const result = await post('test', { name: 'scoped', commandGuildId, options: { query: choices[0].value } })
+    assert.equal(result.response, `${value} ${value}`)
+  }
 
   const denied = await run('owner')
   assert.equal(denied.ok, false)

@@ -108,4 +108,6 @@ const login = `/__discord-reference/login?returnTo=${encodeURIComponent(useRoute
 
 For your own renderer, fetch `GET /api/discord/reference` or render the composable’s `data`. The response type `DiscordCommandReference` is exported from `nuxt-discord`. It contains `commands` with full space-separated names and options, and `menus` with names and target types. Use the component’s default slot for introductory content or its `#command-footer="{ command }"` slot for a link beneath each command. The `title` prop changes its heading.
 
+The reference returns default command text in every browser language. To publish a multilingual reference, translate the entries returned by the API in your own page. [Localization guide](/guide/localization#localize-a-web-reference)
+
 For protected readers, a `401` response means sign-in is required. A `403` means the signed-in account does not qualify. Link to `/__discord-reference/login?returnTo=/help/commands` to return to your custom page after sign-in. A POST form to `/__discord-reference/logout?returnTo=/help/commands` signs out. Without a return path, an API-only reference returns to `/`. Use a local page path for `returnTo`. Keep custom protected pages out of prerendering and shared caches. A hosted dashboard continues to protect custom application pages with its own access policy.

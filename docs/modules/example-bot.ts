@@ -49,7 +49,7 @@ export default defineNuxtModule({
             return {
               ...command,
               source: relative(root, source.path).split('\\').join('/'),
-              options: command.options.map((option, i) => ({ ...option, typeName: option.type, type: source.options[i]!.type })),
+              options: command.options.map((option, i) => ({ ...option, type: source.options[i]!.type })),
             }
           }),
         })
