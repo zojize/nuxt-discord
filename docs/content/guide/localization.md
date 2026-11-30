@@ -4,7 +4,27 @@ title: Localization
 
 # Localization
 
-Discord shows each user the slash command names and descriptions for their selected language. Your handler still receives the original option names and values. Discord resolves each field separately, using a regional fallback where available and then the default text defined in your command. [Discord’s locale fallbacks](https://docs.discord.com/developers/interactions/application-commands#locale-fallbacks)
+The same greeting command can look like this for two Discord users.
+
+| Discord language | Command the user sees | Bot reply |
+| --- | --- | --- |
+| English (US) | `/greet person:Ada` | Hello, Ada! |
+| 日本語 | `/あいさつ 相手:Ada` | Adaさん、こんにちは！ |
+
+Discord picks the command and option labels. Your handler receives the canonical option name `person` and the value `Ada`, then chooses the reply language.
+
+## Discord localization support
+
+| Discord field | How to translate it in nuxt-discord |
+| --- | --- |
+| Slash command, subcommand and group names and descriptions | Add JSDoc locale tags to each command file. Root commands also accept locale files. |
+| Option names and descriptions | Use a locale file for direct options on root commands. Nested option translations are unsupported. |
+| Fixed choice labels | Supply `name_localizations` on each choice. The handler receives the original value. |
+| Autocomplete results | Return localized labels from the callback, or supply a `nameLocalizations` map on each result. |
+| User and message context menu names | Discord supports translated names. nuxt-discord registers the default name only. |
+| Replies, buttons and embeds | Translate the text you send using the interaction’s user or guild locale. |
+
+Discord resolves each registered field separately, with a regional fallback where available and then the default text. Other Discord features, such as Linked Roles metadata, have separate localization APIs. [Discord command localization](https://docs.discord.com/developers/interactions/application-commands#localization) and [Linked Roles metadata](https://docs.discord.com/developers/resources/application-role-connection-metadata#application-role-connection-metadata-object)
 
 ## Translate a slash command
 
@@ -18,7 +38,9 @@ Add `@name.<locale>` and `@description.<locale>` to the JSDoc on the default exp
  * @description.ja 指定した相手にあいさつします。
  * @param person The person to greet.
  */
-export default (person: string) => `Hello, ${person}!`
+export default (person: string) => {
+  return useInteraction()?.locale === 'ja' ? `${person}さん、こんにちは！` : `Hello, ${person}!`
+}
 ```
 
 ## Translate options with a locale file
@@ -40,7 +62,7 @@ For example, `discord/locales/ja.json` can supply the option text for the comman
 }
 ```
 
-A command entry also accepts `name` and `description`. When a file and a JSDoc tag supply the same field for the same locale, the JSON value wins. JSON keys address root commands and their direct options. Use inline tags on a nested command for its name and description. For nested options and context menu names, Discord displays the default text.
+A command entry also accepts `name` and `description`. When a file and a JSDoc tag supply the same field for the same locale, the JSON value wins. If several command files register the same name in different servers, the locale file applies to the first matching command. Use inline tags on each file for independent command names and descriptions.
 
 Use Discord’s exact locale codes, such as `ja` or `zh-CN`. For Latin American Spanish, use `es-419.json`. The inline tag syntax accepts a two-letter language with an optional two-letter region. Restart the dev server after editing only a locale file. For production, rebuild and sync the commands to Discord. [Discord locale codes](https://docs.discord.com/developers/reference#locales)
 
@@ -62,21 +84,65 @@ export default (style: string) => {
 }
 ```
 
-For dynamic suggestions, read `interaction.locale` from the second argument of the autocomplete callback. Return a translated `name` alongside the original `value`. [Autocomplete](/guide/options#autocomplete)
+For dynamic suggestions, return the discord.js choice shape from the autocomplete callback. For example, `{ name: 'Formal', nameLocalizations: { ja: '丁寧' }, value: 'formal' }` gives Discord both labels. You can also read `interaction.locale` from the callback’s second argument to filter by the user’s translated search text and return a translated `name` directly. [Autocomplete](/guide/options#autocomplete) and [discord.js choice fields](https://discord.js.org/docs/packages/discord.js/main/ApplicationCommandOptionChoiceData:Interface)
 
 ## Reply in the user's language
 
-Command registration translates the picker. Choose reply text in your handler using `useInteraction()?.locale`. Use `guildLocale` when formatting a message for the server as a whole. Context menu handlers receive the interaction as their first argument.
+The greeting above uses `useInteraction()?.locale` for a personal reply. Use `guildLocale` for a server announcement and choose a fallback in direct messages. Context menu handlers receive the interaction as their first argument. [Discord interaction locales](https://docs.discord.com/developers/interactions/receiving-and-responding#interaction-object)
 
-```ts
-/** Greet someone in their preferred language. */
-export default (person: string) => {
-  const locale = useInteraction()?.locale
-  return locale === 'ja' ? `${person}さん、こんにちは！` : `Hello, ${person}!`
-}
+The dashboard tester simulates an `en-US` user and displays each choice’s default `name`. In version 0.2.1 the tester leaves the locale unset. To verify another language and Discord’s translated choice labels, select that language in Discord and try the command.
+
+## Use Vue I18n in a command
+
+`useI18n().t` reads the current Vue component’s setup context. Nuxt i18n’s server helper, `await useTranslation(event)`, requires an H3 request. Discord gateway handlers run in Nitro when an interaction arrives and have neither context. They can use Vue I18n’s `t()` with the same message files as your Nuxt pages. [Vue I18n Composition API](https://vue-i18n.intlify.dev/guide/advanced/composition) and [Nuxt server translations](https://i18n.nuxtjs.org/docs/composables/use-translation)
+
+Add `vue-i18n` as a direct dependency if you want catalog-backed replies. In an app using `@nuxtjs/i18n`, use the same compatible Vue I18n version and import your existing catalogs. For example, the default Nuxt i18n directory can contain these two JSON files. [Nuxt i18n locale files](https://i18n.nuxtjs.org/docs/guide/lazy-load-translations)
+
+`i18n/locales/en.json`
+
+```json
+{ "greeting": "Hello, {name}!" }
 ```
 
-The dashboard tester simulates an `en-US` user. To verify another language, change your Discord language, open the command picker, and run the command.
+`i18n/locales/ja.json`
+
+```json
+{ "greeting": "{name}さん、こんにちは！" }
+```
+
+Create a server-side composer once.
+
+```ts
+// server/utils/bot-i18n.ts
+import { createI18n } from 'vue-i18n'
+import en from '../../i18n/locales/en.json'
+import ja from '../../i18n/locales/ja.json'
+
+export const { t } = createI18n({
+  legacy: false,
+  locale: 'en',
+  fallbackLocale: 'en',
+  messages: { en, ja },
+}).global
+```
+
+Import `t` in the command file. Passing the locale on each call lets simultaneous commands reply in different languages.
+
+```ts
+// discord/commands/greet.ts
+import { t } from '../../server/utils/bot-i18n'
+
+/**
+ * Greet someone.
+ * @name.ja あいさつ
+ * @description.ja 指定した相手にあいさつします。
+ * @param person The person to greet.
+ */
+export default (person: string) => {
+  const locale = useInteraction()?.locale === 'ja' ? 'ja' : 'en'
+  return t('greeting', { name: person }, { locale })
+}
+```
 
 ## Localize a web reference
 
