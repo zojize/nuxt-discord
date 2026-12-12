@@ -26,6 +26,18 @@ export function publicCommandNames(reference: DiscordCommandReference, policy: D
 }
 
 export function checkConsumer(app: NitroApp, config: RuntimeConfig, publicConfig: PublicRuntimeConfig, count: integer) {
+  app.hooks.hook('discord:dashboard:authorize', async ({ event, userId, requiredAccess, setAccess }) => {
+    if (userId && event.method === 'GET' && requiredAccess === 'read')
+      setAccess('read')
+    // @ts-expect-error Only dashboard access levels are valid.
+    setAccess('owner')
+  })
+  app.hooks.hook('discord:dashboard:audit', (entry) => {
+    // @ts-expect-error Audit records are immutable.
+    entry.status = 'ok'
+    // @ts-expect-error Audit records must not include command arguments.
+    void entry.options
+  })
   app.hooks.hook('discord:client:ready', (client) => {
     client.isReady()
     // @ts-expect-error A ready client has no such method.

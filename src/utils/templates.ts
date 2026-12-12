@@ -123,11 +123,13 @@ type integer = import('nuxt-discord').integer
   addTypeTemplate({
     filename: 'discord/augmentations.d.ts',
     getContents: () => `
-import type { DiscordClient, DiscordClientError, DiscordRuntimeConfig, NuxtDiscordOptions } from 'nuxt-discord/types'
+import type { DashboardAuditEntry, DashboardAuthorization, DiscordClient, DiscordClientError, DiscordRuntimeConfig, NuxtDiscordOptions } from 'nuxt-discord/types'
 import type { Interaction } from 'discord.js'
 
 declare module 'nitropack/types' {
   interface NitroRuntimeHooks {
+    'discord:dashboard:authorize': (ctx: DashboardAuthorization) => void | Promise<void>
+    'discord:dashboard:audit': (entry: DashboardAuditEntry) => void | Promise<void>
     'discord:client:config': (options: NuxtDiscordOptions['client']) => void
     'discord:client:ready': (client: DiscordClient) => void
     'discord:client:error': (error: DiscordClientError) => void

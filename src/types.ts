@@ -1,4 +1,5 @@
 import type { APIInteractionDataResolvedGuildMember, APIRole, Attachment, ChatInputCommandInteraction, ClientOptions, CommandInteractionOption, GuildMember, LocalizationMap, Role, User } from 'discord.js'
+import type { H3Event } from 'h3'
 import type { ListenOptions } from 'listhen'
 import type { MaybeRef } from 'vue'
 import type { DiscordLocale } from './runtime/localization'
@@ -284,6 +285,26 @@ export interface Listener {
   once?: boolean
 }
 
+export type DashboardRole = 'manage' | 'read'
+
+export interface DashboardAuthorization {
+  readonly event: H3Event
+  /** Discord identity verified by the hosted dashboard's own OAuth session. */
+  readonly userId: string
+  readonly requiredAccess: DashboardRole
+  /** Without an explicit decision, Discord application ownership and team roles apply. */
+  setAccess: (access: DashboardRole | 'forbidden') => void
+}
+
+export interface DashboardAuditEntry {
+  readonly timestamp: string
+  readonly userId: string
+  readonly action: 'sync' | 'test' | 'autocomplete' | 'settings'
+  readonly status: 'ok' | 'partial' | 'denied' | 'error'
+  /** Canonical command path, only after the registry has resolved it. */
+  readonly command?: string
+}
+
 export type { DiscordLocale } from './runtime/localization'
 export type { ActivityLogEntry, DiscordClient, DiscordClientError } from './runtime/server/utils/client'
 export type { ContextMenuDefinition } from './runtime/server/utils/defineContextMenu'
@@ -313,6 +334,8 @@ export type DiscordReferenceOptions = {
   page?: boolean
   /** Origin of a separately hosted administrative dashboard, including an HTTP loopback tunnel. */
   dashboardOrigin?: string
+  /** Show the admin sign-in link on the reference page. Explicit loopback origins require an opt-in. */
+  showAdminLink?: boolean
 } & (
   | { access: 'public' | 'private' | 'authenticated' }
   | { access: 'members', guilds?: string[] }

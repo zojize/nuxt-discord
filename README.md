@@ -268,7 +268,7 @@ export const withUser = defineMiddleware('withUser', async ({ interaction, next 
 
 ## Web Dashboard
 
-Start the Nuxt dev server and open `/discord`, or [host a private dashboard](docs/content/dashboard.md#hosting-a-private-dashboard) alongside your production bot.
+Start the Nuxt dev server and open `/discord`, or [host a private dashboard](docs/content/dashboard.md#hosting-a-private-dashboard) alongside your production bot. You can hide the public sign-in link with `discord.reference.showAdminLink: false`, apply your own [access rules](docs/content/guide/hooks.md#dashboard-authorization) and [record administrative actions](docs/content/guide/hooks.md#dashboard-audit).
 
 - **Overview** - Stat cards for commands, context menus, listeners
 - **Slash Commands** - Option types, sync status, one-click sync, command test bar with parameter autocomplete

@@ -18,17 +18,37 @@ describe('command reference', () => {
       expect(() => resolveReference(invalid as never)).toThrow()
   })
 
-  it('links to hosted Commands or the configured dashboard origin', () => {
-    const local = resolveReference({ access: 'public' })!
-    expect(referenceDashboardHref(local, false)).toBeUndefined()
-    expect(referenceDashboardHref(local, true)).toBe('/discord/slash-commands')
-    for (const dashboardOrigin of ['https://bot.example.com', 'http://localhost:3435', 'http://127.0.0.1:3435', 'http://[::1]:3435']) {
-      const split = resolveReference({ access: 'public', dashboardOrigin })!
-      for (const hosted of [false, true])
-        expect(referenceDashboardHref(split, hosted)).toBe(`${dashboardOrigin}/discord/slash-commands`)
+  it('controls the admin link independently of the dashboard and audience', () => {
+    const hosted = resolveReference({ access: 'public' })!
+    expect(referenceDashboardHref(hosted, false)).toBeUndefined()
+    expect(referenceDashboardHref(hosted, true)).toBe('/discord/slash-commands')
+    expect(referenceDashboardHref(resolveReference({ access: 'public', showAdminLink: true })!, false)).toBeUndefined()
+    expect(referenceDashboardHref(resolveReference({ access: 'public', showAdminLink: false })!, true)).toBeUndefined()
+    const dashboardOrigin = 'https://bot.example.com'
+    const split = resolveReference({ access: 'public', dashboardOrigin })!
+    const hidden = resolveReference({ access: 'members', guilds: ['21'], dashboardOrigin, showAdminLink: false })!
+    expect(hidden).toMatchObject({ access: 'members', guilds: ['21'] })
+    expect(hidden).not.toHaveProperty('dashboardOrigin')
+    for (const enabled of [false, true]) {
+      expect(referenceDashboardHref(split, enabled)).toBe(`${dashboardOrigin}/discord/slash-commands`)
+      expect(referenceDashboardHref(hidden, enabled)).toBeUndefined()
     }
+  })
+
+  it.each(['http://localhost:3435', 'http://127.0.0.1:3435', 'http://[::1]:3435', 'https://localhost', 'https://bot.localhost', 'https://127.0.0.2', 'https://[::1]'])('requires an explicit opt-in to link to %s', (dashboardOrigin) => {
+    const hidden = resolveReference({ access: 'public', dashboardOrigin })!
+    const visible = resolveReference({ access: 'public', dashboardOrigin, showAdminLink: true })!
+    expect(hidden).not.toHaveProperty('dashboardOrigin')
+    for (const hosted of [false, true]) {
+      expect(referenceDashboardHref(hidden, hosted)).toBeUndefined()
+      expect(referenceDashboardHref(visible, hosted)).toBe(`${dashboardOrigin}/discord/slash-commands`)
+    }
+  })
+
+  it('validates admin link settings even when the link is hidden', () => {
+    expect(() => resolveReference({ access: 'public', showAdminLink: 'false' } as never)).toThrow('showAdminLink')
     for (const dashboardOrigin of ['', '/discord', 'http://bot.example.com', 'https://bot.example.com/', 'https://user@bot.example.com', 'https://bot.example.com?token=secret'])
-      expect(() => resolveReference({ access: 'public', dashboardOrigin })).toThrow('dashboardOrigin')
+      expect(() => resolveReference({ access: 'public', dashboardOrigin, showAdminLink: false })).toThrow('dashboardOrigin')
   })
 
   it('projects only documented fields, including on choices, nested leaves and context menus', () => {

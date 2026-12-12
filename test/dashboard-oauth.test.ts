@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { createApp, defineEventHandler, toWebHandler } from 'h3'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -5,6 +6,8 @@ import { getDashboardUserId, getDiscordSession, handleDashboardOAuth } from '../
 
 const origin = new URL('https://dashboard.example')
 const clientId = '100000000000000000'
+const clientSecret = 'fixture-oauth-secret'
+const clientAuthorization = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`
 const userId = '200000000000000000'
 const provider = vi.fn<typeof fetch>()
 
@@ -42,8 +45,12 @@ function identified() {
 }
 
 describe('discord dashboard sign-in', () => {
-  beforeEach(() => vi.stubGlobal('fetch', provider.mockReset()))
+  beforeEach(() => {
+    vi.stubEnv('DISCORD_CLIENT_SECRET', undefined)
+    vi.stubGlobal('fetch', provider.mockReset())
+  })
   afterEach(() => {
+    vi.unstubAllEnvs()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
@@ -72,6 +79,7 @@ describe('discord dashboard sign-in', () => {
     const [tokenEndpoint, tokenRequest] = provider.mock.calls[0]!
     expect(tokenEndpoint).toBe('https://discord.com/api/v10/oauth2/token')
     expect(tokenRequest).toMatchObject({ method: 'POST', redirect: 'error' })
+    expect(new Headers(tokenRequest!.headers).has('authorization')).toBe(false)
     const body = tokenRequest!.body as URLSearchParams
     expect(Object.fromEntries(body)).toMatchObject({
       grant_type: 'authorization_code',
@@ -90,7 +98,49 @@ describe('discord dashboard sign-in', () => {
     expect(await (await request('/discord', session)).json()).toEqual({ userId: null })
   })
 
-  it('binds a reference session to its own audience and retains only shared guild IDs', async () => {
+  it('authenticates only the server-side token exchange and still verifies PKCE', async () => {
+    vi.stubEnv('DISCORD_CLIENT_SECRET', clientSecret)
+    const { response, authorize, browser, state } = await login()
+    expect(authorize.searchParams.get('scope')).toBe('identify')
+    expect(authorize.searchParams.get('code_challenge_method')).toBe('S256')
+    identified()
+    const signedIn = await callback(state, browser)
+    expect(signedIn.status).toBe(303)
+    for (const res of [response, signedIn]) {
+      const browserData = JSON.stringify([...res.headers]) + await res.text()
+      expect(browserData).not.toContain(clientSecret)
+      expect(browserData).not.toContain(clientAuthorization.slice('Basic '.length))
+    }
+    const [endpoint, init] = provider.mock.calls[0]!
+    const tokenRequest = new Request(endpoint, init)
+    expect(tokenRequest.url).toBe('https://discord.com/api/v10/oauth2/token')
+    expect(tokenRequest.redirect).toBe('error')
+    expect(tokenRequest.headers.get('authorization')).toBe(clientAuthorization)
+    expect(tokenRequest.headers.get('content-type')).toContain('application/x-www-form-urlencoded')
+    const body = new URLSearchParams(await tokenRequest.text())
+    expect(body.has('client_id')).toBe(false)
+    expect(body.has('client_secret')).toBe(false)
+    expect(body.get('redirect_uri')).toBe(authorize.searchParams.get('redirect_uri'))
+    expect(createHash('sha256').update(body.get('code_verifier')!).digest('base64url')).toBe(authorize.searchParams.get('code_challenge'))
+    expect(provider.mock.calls[1]).toMatchObject(['https://discord.com/api/v10/users/@me', { headers: { authorization: 'Bearer fake-access' } }])
+  })
+
+  it('rejects failed client authentication without retrying or disclosing credentials', async () => {
+    vi.stubEnv('DISCORD_CLIENT_SECRET', clientSecret)
+    const { state, browser } = await login()
+    provider.mockResolvedValueOnce(new Response(clientAuthorization, { status: 401 }))
+    const failure = await callback(state, browser)
+    expect(failure.status).toBe(502)
+    expect(await failure.text()).toBe('Discord could not verify your sign-in.')
+    expect(failure.headers.get('set-cookie')).not.toContain('_session=')
+    expect((await callback(state, browser)).status).toBe(400)
+    expect(provider).toHaveBeenCalledTimes(1)
+    expect(new Headers(provider.mock.calls[0]![1]!.headers).get('authorization')).toBe(clientAuthorization)
+  })
+
+  it.each([false, true])('isolates reference sessions and retains only shared guild IDs (client secret: %s)', async (confidential) => {
+    if (confidential)
+      vi.stubEnv('DISCORD_CLIENT_SECRET', clientSecret)
     const handle = toWebHandler(createApp().use(defineEventHandler(async (event) => {
       const handled = await handleDashboardOAuth(event, origin, clientId, {
         audience: 'reference',
@@ -108,6 +158,7 @@ describe('discord dashboard sign-in', () => {
     provider.mockResolvedValueOnce(Response.json([{ id: '21', name: 'private server name' }, { id: '22' }]))
     const finish = await ref(`/__discord-reference/callback?code=test&state=${authorize.searchParams.get('state')}`, cookie(start, '__Host-nuxt_discord_reference_login='))
     expect(finish.headers.get('location')).toBe('/commands')
+    expect(new Headers(provider.mock.calls[0]![1]!.headers).get('authorization')).toBe(confidential ? clientAuthorization : null)
     const session = cookie(finish, '__Host-nuxt_discord_reference_session=')
     expect(await (await ref('/commands', session)).json()).toEqual({ userId, guilds: ['21'], audience: 'reference', origin: origin.origin })
     // Even copying the opaque token to the dashboard cookie cannot change its audience.

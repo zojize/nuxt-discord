@@ -2,9 +2,10 @@ import type { H3Event } from 'h3'
 import process from 'node:process'
 import { defineEventHandler, getMethod, getQuery, getRequestHeader, setResponseHeader, setResponseHeaders, setResponseStatus } from 'h3'
 import { isDiscordLocale } from '../localization'
+import { auditRejectedAction, identifyManager } from './audit'
+import { authorizeDashboard } from './authorize'
 import { getDashboardUserId, handleDashboardOAuth } from './oauth'
 import { acceptsOrigin } from './origin'
-import { dashboardAccessFor } from './permissions'
 import { renderAccessDeniedPage, renderSignInPage } from './signin'
 import { configuredOrigin, dashboardCommandsPath } from './urls'
 
@@ -53,13 +54,17 @@ export default defineEventHandler(async (event) => {
   const userId = getDashboardUserId(event, url)
   if (!userId)
     return rejectAccess(event, 401, path)
-  const access = await dashboardAccessFor(userId, method, path)
+  const access = await authorizeDashboard(event, userId, path)
+  if (method === 'POST' && (access === 'unavailable' || access === 'forbidden'))
+    await auditRejectedAction(userId, path, access === 'forbidden' ? 'denied' : 'error')
   if (access === 'unavailable') {
     setResponseStatus(event, 503)
-    return 'Discord access verification is temporarily unavailable.'
+    return 'Dashboard access verification is temporarily unavailable.'
   }
   if (access === 'forbidden')
     return rejectAccess(event, 403, path)
+  if (access === 'manage')
+    identifyManager(event, userId)
   if (path === '/__discord-auth/session') {
     if (method === 'GET' || method === 'HEAD')
       return { access }
