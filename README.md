@@ -1,4 +1,4 @@
-<img src="./docs/public/logo.svg" width="84" height="84" alt="">
+<img src="https://zojize.github.io/nuxt-discord/logo.svg" width="84" height="84" alt="">
 
 # Nuxt Discord
 
@@ -22,7 +22,7 @@ Turn TypeScript functions in your Nuxt app into Discord slash commands. Share se
 - **File-based Routing** - Directory structure maps to subcommand hierarchy
 - **All Option Types** - String, Number, Integer, Boolean, User, Channel, Role, Mentionable, Attachment
 - **JSDoc Metadata** - `@nsfw`, `@guild`, `@dm`, `@defaultMemberPermissions`, `@middleware` tags
-- **Localization** - i18n via inline JSDoc or `discord/locales/*.json` files
+- **Localization** - Translate command labels, choices, autocomplete suggestions and replies.
 - **Guild Commands** - Register commands per-guild for instant updates
 - **Hot reload** - Edit commands while the development bot is running. See [hot reload and shared state](#hot-reload-and-shared-state) for state lifetime.
 - **Web Dashboard** - Overview, commands, context menus, listeners, and live activity log
@@ -187,10 +187,9 @@ export default () => 'pong!'
 
 ### JSON Locale Files
 
-Create files in `discord/locales/` named after Discord locale codes:
+Name files in `discord/locales/` after Discord locale codes. For example, put Japanese translations in `discord/locales/ja.json`.
 
 ```json
-// discord/locales/ja.json
 {
   "ping": {
     "name": "ピング",
@@ -205,7 +204,21 @@ Create files in `discord/locales/` named after Discord locale codes:
 }
 ```
 
-Inline JSDoc tags take precedence over JSON files. Both can coexist.
+Locale files override inline translations field by field.
+
+### Translated replies
+
+Install `vue-i18n@^11.4.0` and define your message catalogs in `discord/i18n.ts` with `defineDiscordI18n()`. Use `t()` in a command to reply in the user's language.
+
+```ts
+// discord/commands/greet.ts
+export default (person: string) => {
+  const { t } = useDiscordI18n()
+  return t('greeting', { name: person })
+}
+```
+
+The [localization guide](https://zojize.github.io/nuxt-discord/guide/localization/) shows how to define English and Japanese messages, choose a fallback language and preview replies in the dashboard.
 
 ## Response Types
 
@@ -268,7 +281,7 @@ export const withUser = defineMiddleware('withUser', async ({ interaction, next 
 
 ## Web Dashboard
 
-Start the Nuxt dev server and open `/discord`, or [host a private dashboard](docs/content/dashboard.md#hosting-a-private-dashboard) alongside your production bot. You can hide the public sign-in link with `discord.reference.showAdminLink: false`, apply your own [access rules](docs/content/guide/hooks.md#dashboard-authorization) and [record administrative actions](docs/content/guide/hooks.md#dashboard-audit).
+Start the Nuxt dev server and open `/discord`, or [host a private dashboard](https://zojize.github.io/nuxt-discord/dashboard/#hosting-a-private-dashboard) alongside your production bot. You can hide the public sign-in link with `discord.reference.showAdminLink: false`, apply your own [access rules](https://zojize.github.io/nuxt-discord/guide/hooks/#dashboard-authorization) and [record administrative actions](https://zojize.github.io/nuxt-discord/guide/hooks/#dashboard-audit).
 
 - **Overview** - Stat cards for commands, context menus, listeners
 - **Slash Commands** - Option types, sync status, one-click sync, command test bar with parameter autocomplete

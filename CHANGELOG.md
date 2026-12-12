@@ -1,5 +1,24 @@
 # Changelog
 
+## v0.3.0
+
+[Compare changes](https://github.com/zojize/nuxt-discord/compare/v0.2.1...v0.3.0)
+
+### Localization and testing
+
+- Translate slash commands, subcommands, option labels, choices and context menus. Use `/commands?locale=ja` to preview a translated reference. [Localization guide](https://zojize.github.io/nuxt-discord/guide/localization/)
+- Install `vue-i18n@^11.4.0` for translated replies. Define message catalogs with `defineDiscordI18n()` and use `useDiscordI18n()` in handlers to translate for the user or server.
+- Start a test from a command’s play button. Choose a language to preview labels, autocomplete suggestions and replies in the dashboard.
+
+### Dashboard access
+
+- Set `DISCORD_CLIENT_SECRET` to authenticate the server during Discord sign-in alongside PKCE. [Dashboard setup](https://zojize.github.io/nuxt-discord/dashboard/#hosting-a-private-dashboard)
+- Apply your own access rules after Discord sign-in and record administrative actions with the [dashboard hooks](https://zojize.github.io/nuxt-discord/guide/hooks/#dashboard-authorization).
+
+### Upgrading from v0.2.1
+
+- Explicit localhost and loopback dashboard links are hidden by default. To keep a tunnel link, set `discord.reference.showAdminLink` to `true` and rebuild the reference. Use `false` to hide the link for any destination. [Link settings](https://zojize.github.io/nuxt-discord/guide/command-reference/#link-to-the-dashboard)
+
 ## v0.2.1
 
 [Compare changes](https://github.com/zojize/nuxt-discord/compare/v0.2.0...v0.2.1)

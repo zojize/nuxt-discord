@@ -80,7 +80,7 @@ An autocomplete callback receives the text as typed and the Discord interaction.
 
 ## Use Vue I18n in a command
 
-For catalog-backed replies, add `vue-i18n@^11` to your bot’s dependencies. Define `discord/i18n.ts`. You can import the same message files used by `@nuxtjs/i18n` on your Nuxt pages.
+For translated replies, install `nuxt-discord@^0.3.0` and `vue-i18n@^11.4.0`. Define your message catalogs in `discord/i18n.ts`. You can import the same message files used by `@nuxtjs/i18n` on your Nuxt pages.
 
 ```ts
 // discord/i18n.ts
@@ -107,7 +107,7 @@ export default defineDiscordI18n({
 
 Use `const { t } = useDiscordI18n()` inside a slash command, context menu or autocomplete callback. Each invocation keeps its own language across awaits. For a server announcement, use `useDiscordI18n({ audience: 'guild' })`. A direct message uses the user’s language. Reply catalogs resolve by exact locale, base language, then `fallbackLocale`. For example, a user with `es-419` can receive replies from a shared `es` catalog.
 
-Nuxt pages can continue using `useI18n()` in Vue setup and HTTP handlers can use Nuxt i18n’s `useTranslation(event)`. Discord gateway handlers run outside those contexts. In `nuxt-discord@0.2.1`, use `createI18n({ legacy: false, locale: 'en', fallbackLocale: 'en', messages: { en, ja } }).global.t` with an explicit locale per call to translate replies. [Vue I18n Composition API](https://vue-i18n.intlify.dev/guide/advanced/composition) and [Nuxt server translations](https://i18n.nuxtjs.org/docs/composables/use-translation)
+Use [`useI18n()`](https://vue-i18n.intlify.dev/guide/advanced/composition) in Vue setup and [`useTranslation(event)`](https://i18n.nuxtjs.org/docs/composables/use-translation) in HTTP handlers. Discord gateway handlers run outside those contexts, so use `useDiscordI18n()` there.
 
 ## Preview a language
 
