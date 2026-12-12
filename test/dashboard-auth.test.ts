@@ -1,4 +1,5 @@
 import type { AddressInfo } from 'node:net'
+import type { DashboardAuthorization } from '../src/types'
 import { createServer, get } from 'node:http'
 import { createApp, defineEventHandler, toNodeListener } from 'h3'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,7 +11,21 @@ vi.mock('../src/runtime/dashboard/oauth', async (load) => {
   const actual = await load<typeof import('../src/runtime/dashboard/oauth')>()
   return { ...actual, getDashboardUserId: vi.fn() }
 })
-vi.mock('../src/runtime/dashboard/permissions', () => ({ dashboardAccessFor: vi.fn() }))
+vi.mock('../src/runtime/dashboard/permissions', async load => ({
+  ...await load<typeof import('../src/runtime/dashboard/permissions')>(),
+  dashboardAccessFor: vi.fn(),
+}))
+const { authorize } = vi.hoisted(() => ({ authorize: vi.fn<(ctx: DashboardAuthorization) => void | Promise<void>>() }))
+vi.mock('nitropack/runtime', () => ({
+  useNitroApp: () => ({
+    hooks: {
+      callHook(name: string, ctx: DashboardAuthorization) {
+        if (name === 'discord:dashboard:authorize')
+          return authorize(ctx)
+      },
+    },
+  }),
+}))
 
 describe('private dashboard origin', () => {
   const app = createApp().use(dashboardAuth).use(defineEventHandler(() => ({ private: true })))
@@ -37,6 +52,7 @@ describe('private dashboard origin', () => {
     expect(response.headers.has('www-authenticate')).toBe(false)
     expect(response.headers.get('cache-control')).toContain('no-store')
     expect(dashboardAccessFor).not.toHaveBeenCalled()
+    expect(authorize).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -64,6 +80,63 @@ describe('private dashboard origin', () => {
     expect(dashboardAccessFor).toHaveBeenCalledWith('100000000000000002', 'GET', '/__discord-auth/session')
   })
 
+  it('consults an async application policy with a verified identity on every request', async () => {
+    const userId = '100000000000000002'
+    vi.mocked(getDashboardUserId).mockReturnValue(userId)
+    authorize.mockImplementation(async ({ userId: identity, event, requiredAccess, setAccess }) => {
+      await Promise.resolve()
+      expect(identity).toBe(userId)
+      expect(requiredAccess).toBe('read')
+      expect(event.path).toBe('/__discord-auth/session')
+      setAccess('read')
+    })
+    const session = `${origin}/__discord-auth/session`
+    expect(await (await fetch(session)).json()).toEqual({ access: 'read' })
+    authorize.mockImplementation(({ setAccess }) => setAccess('forbidden'))
+    expect((await fetch(session)).status).toBe(403)
+    expect(dashboardAccessFor).not.toHaveBeenCalled()
+  })
+
+  it('enforces the read-only allowlist even when the app grants access', async () => {
+    vi.mocked(getDashboardUserId).mockReturnValue('100000000000000002')
+    const post = (path: string) => fetch(origin + path, { method: 'POST', headers: { origin } })
+    authorize.mockImplementation(({ setAccess }) => {
+      setAccess('read')
+      setAccess('manage')
+    })
+    expect((await post('/api/discord/slash-command/remote-diff')).status).toBe(200)
+    expect((await post('/api/discord/slash-command/test')).status).toBe(403)
+    expect((await fetch(`${origin}/api/private`)).status).toBe(403)
+    authorize.mockImplementation(({ setAccess, requiredAccess }) => {
+      expect(requiredAccess).toBe('manage')
+      setAccess('manage')
+    })
+    expect((await post('/api/discord/slash-command/register')).status).toBe(200)
+    expect(dashboardAccessFor).not.toHaveBeenCalled()
+  })
+
+  it('fails closed on a policy error, malformed decision or conflicting denial', async () => {
+    vi.mocked(getDashboardUserId).mockReturnValue('100000000000000002')
+    vi.mocked(dashboardAccessFor).mockResolvedValue('manage')
+    authorize.mockImplementationOnce(({ setAccess }) => {
+      setAccess('manage')
+      throw new Error('private policy details')
+    }).mockImplementationOnce(({ setAccess }) => {
+      // @ts-expect-error An invalid decision from an untyped application must be denied.
+      setAccess('admin')
+    }).mockImplementationOnce(({ setAccess }) => {
+      setAccess('forbidden')
+      setAccess('manage')
+    })
+    const request = () => fetch(`${origin}/discord`)
+    const failure = await request()
+    expect(failure.status).toBe(503)
+    expect(await failure.text()).not.toContain('private policy details')
+    expect((await request()).status).toBe(403)
+    expect((await request()).status).toBe(403)
+    expect(dashboardAccessFor).not.toHaveBeenCalled()
+  })
+
   it('denies unauthorized identities and fails closed when Discord cannot verify access', async () => {
     vi.mocked(getDashboardUserId).mockReturnValue('100000000000000002')
     vi.mocked(dashboardAccessFor).mockResolvedValue('forbidden')
@@ -82,6 +155,7 @@ describe('private dashboard origin', () => {
         expect((await fetch(origin + path, { method: 'POST', headers })).status).toBe(403)
     }
     expect(dashboardAccessFor).not.toHaveBeenCalled()
+    expect(authorize).not.toHaveBeenCalled()
     expect((await fetch(`${origin}/api/discord/slash-command/register`, { method: 'POST', headers: { origin } })).status).toBe(200)
   })
 

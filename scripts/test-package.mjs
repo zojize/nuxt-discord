@@ -16,6 +16,7 @@ const env = {
   NUXT_TELEMETRY_DISABLED: '1',
   NITRO_PRESET: 'node-listener',
 }
+delete env.DISCORD_CLIENT_SECRET
 function run(command, args, cwd) {
   execFileSync(command, args, { cwd, env, stdio: 'inherit' })
 }

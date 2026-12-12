@@ -92,7 +92,7 @@ export async function simulateInteraction(client: DiscordClient, request: Simula
   let choices: ApplicationCommandOptionChoiceData[] = []
   const command = name && parts.length <= 3 && client.resolveSlashCommand(name, group, leaf, request.commandGuildId)
   if (!command)
-    return { ok: false, error: 'Unknown command.', replies: [], notices: [], choices }
+    return { ok: false, status: 'error' as const, command: undefined, error: 'Unknown command.', replies: [], notices: [], choices }
 
   function record(payload: string | Payload, id: string, ephemeral?: boolean) {
     const data = typeof payload === 'string' ? { content: payload } : payload
@@ -165,7 +165,7 @@ export async function simulateInteraction(client: DiscordClient, request: Simula
 
   const result = await client.dispatchInteraction(interaction as unknown as Interaction, { simulation: true })
   try {
-    return { ok: result.status === 'ok', error: result.detail, replies: [...messages.values()], notices: [...notices], choices }
+    return { ok: result.status === 'ok', status: result.status, command: parts.join(' '), error: result.detail, replies: [...messages.values()], notices: [...notices], choices }
   }
   finally { result.dispose() }
 }

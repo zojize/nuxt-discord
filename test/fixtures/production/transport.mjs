@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
@@ -21,9 +22,17 @@ if (process.env.DISCORD_DASHBOARD_ORIGIN) {
     const authorization = request.headers.get('authorization')
     if (pathname === '/api/v10/oauth2/token') {
       assert.equal(request.method, 'POST')
-      assert.equal(authorization, null)
       const form = new URLSearchParams(await request.text())
-      assert.equal(form.get('client_id'), process.env.DISCORD_CLIENT_ID)
+      assert.equal(form.has('client_secret'), false)
+      if (process.env.DISCORD_CLIENT_SECRET) {
+        const credentials = `${process.env.DISCORD_CLIENT_ID}:${process.env.DISCORD_CLIENT_SECRET}`
+        assert.equal(authorization, `Basic ${Buffer.from(credentials).toString('base64')}`)
+        assert.equal(form.has('client_id'), false)
+      }
+      else {
+        assert.equal(authorization, null)
+        assert.equal(form.get('client_id'), process.env.DISCORD_CLIENT_ID)
+      }
       assert.equal(form.get('redirect_uri'), `${process.env.DISCORD_DASHBOARD_ORIGIN}/__discord-auth/callback`)
       const [account, challenge] = form.get('code').split('.')
       assert.ok(Object.hasOwn(accounts, account))

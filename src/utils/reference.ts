@@ -7,6 +7,21 @@ import { configuredOrigin, dashboardCommandsPath } from '../runtime/dashboard/ur
 import { isDiscordLocale } from '../runtime/localization'
 import { localizeReference } from '../runtime/reference/project'
 
+type AdminLinkOptions = Pick<DiscordReferenceOptions, 'dashboardOrigin' | 'showAdminLink'>
+
+function resolveAdminLink({ dashboardOrigin, showAdminLink }: AdminLinkOptions): AdminLinkOptions {
+  if (showAdminLink !== undefined && typeof showAdminLink !== 'boolean')
+    throw new TypeError('discord.reference.showAdminLink must be a boolean.')
+  if (dashboardOrigin === undefined)
+    return showAdminLink === false ? { showAdminLink: false } : {}
+  const url = typeof dashboardOrigin === 'string' && configuredOrigin(dashboardOrigin)
+  if (!url)
+    throw new Error('discord.reference.dashboardOrigin must be an HTTPS origin or an HTTP loopback origin, with no path or trailing slash.')
+  const host = url.hostname.replace(/\.$/, '')
+  const loopback = host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || /^127\.\d+\.\d+\.\d+$/.test(host)
+  return (showAdminLink ?? !loopback) ? { dashboardOrigin, showAdminLink: true } : { showAdminLink: false }
+}
+
 export function resolveReference(options: NuxtDiscordOptions['reference']) {
   if (options === undefined || options === false)
     return
@@ -14,12 +29,9 @@ export function resolveReference(options: NuxtDiscordOptions['reference']) {
     || (options.page !== undefined && typeof options.page !== 'boolean')) {
     throw new Error('discord.reference requires a valid access mode and an optional boolean page setting.')
   }
-  if (Object.keys(options).some(key => !['access', 'page', 'guilds', 'dashboardOrigin'].includes(key)))
-    throw new Error('discord.reference accepts access, page, guilds and dashboardOrigin.')
-  const { dashboardOrigin } = options
-  if (dashboardOrigin !== undefined && (typeof dashboardOrigin !== 'string' || !configuredOrigin(dashboardOrigin)))
-    throw new Error('discord.reference.dashboardOrigin must be an HTTPS origin or an HTTP loopback origin, with no path or trailing slash.')
-  const policy = { access: options.access, page: options.page ?? true, ...dashboardOrigin && { dashboardOrigin } }
+  if (Object.keys(options).some(key => !['access', 'page', 'guilds', 'dashboardOrigin', 'showAdminLink'].includes(key)))
+    throw new Error('discord.reference accepts access, page, guilds, dashboardOrigin and showAdminLink.')
+  const policy = { access: options.access, page: options.page ?? true, ...resolveAdminLink(options) }
   if (options.access === 'members') {
     if (options.guilds === undefined)
       return policy
@@ -32,7 +44,9 @@ export function resolveReference(options: NuxtDiscordOptions['reference']) {
   return policy
 }
 
-export function referenceDashboardHref(options: Pick<DiscordReferenceOptions, 'dashboardOrigin'>, hostedDashboard: boolean) {
+export function referenceDashboardHref(options: AdminLinkOptions, hostedDashboard: boolean) {
+  if (options.showAdminLink === false)
+    return
   if (options.dashboardOrigin)
     return new URL(dashboardCommandsPath, options.dashboardOrigin).href
   return hostedDashboard ? dashboardCommandsPath : undefined

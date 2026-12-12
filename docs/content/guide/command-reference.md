@@ -21,9 +21,16 @@ If a separate Node deployment only serves the reference, set `discord.autoStart:
 
 ## Link to the dashboard
 
-Starting in `0.2.1`, **Admin sign-in** opens the dashboard’s **Slash Commands** page when the same site hosts both. Discord sign-in grants the bot owner and application team members their usual [dashboard permissions](/dashboard).
+**Admin sign-in** opens the dashboard’s **Slash Commands** page in the selected command language. The dashboard verifies [operator permissions](/dashboard#dashboard-permissions) on the server.
 
-When the dashboard uses a different origin, set `dashboardOrigin` in the reference build. Use the dashboard address the administrator opens in their browser, including the forwarded port for an SSH tunnel.
+| Dashboard location | Default link behavior |
+| --- | --- |
+| Hosted by this Nuxt app | Links to `/discord/slash-commands` |
+| Separate HTTPS site | Links to the configured `dashboardOrigin` |
+| Explicit loopback address such as `http://localhost:3435` | Hidden |
+| Reference-only build with no destination | Hidden |
+
+Set `showAdminLink: false` to hide the link for any deployment. To link to a private SSH tunnel, opt in explicitly on the reference build. The tunnel must be connected on the administrator’s device.
 
 ```ts
 export default defineNuxtConfig({
@@ -32,12 +39,13 @@ export default defineNuxtConfig({
     reference: {
       access: 'public',
       dashboardOrigin: 'http://localhost:3435',
+      showAdminLink: true,
     },
   },
 })
 ```
 
-Use an HTTPS origin or an HTTP loopback origin without a trailing slash. For a tunnel, connect it before choosing **Admin sign-in**. Register the dashboard callback on that origin (`http://localhost:3435/__discord-auth/callback` in this example). A reference-only site without `dashboardOrigin` omits the link.
+Use the browser-facing HTTPS or HTTP loopback origin without a trailing slash. Register the dashboard callback on that origin (`http://localhost:3435/__discord-auth/callback` in this example). Rebuild the reference when you change the destination or visibility. When upgrading from `0.2.1`, add `showAdminLink: true` to retain a link to a loopback address.
 
 ## Choose who can read it
 
@@ -58,7 +66,7 @@ The server checks current guild membership with Discord on each request. For sha
 
 Authenticated modes use `DISCORD_CLIENT_ID` and `DISCORD_REFERENCE_ORIGIN`. Set the origin to the browser-facing HTTPS origin, or an HTTP loopback origin for a private tunnel. It defaults to `DISCORD_DASHBOARD_ORIGIN` when both use the same origin. Private and member access also require the server’s `DISCORD_TOKEN`.
 
-In the Discord Developer Portal, open your application’s **OAuth2** settings and enable **Public Client** for the module’s PKCE code exchange. Under **Redirects**, register the matching URL. [Discord’s public-client OAuth2 flow](https://docs.discord.com/developers/discord-social-sdk/development-guides/account-linking-on-mobile#authentication-flow-for-public-clients)
+In the Discord Developer Portal, register the matching URL under **OAuth2** → **Redirects**. The reference uses S256 PKCE and can also authenticate the server using `DISCORD_CLIENT_SECRET`. **Public Client** may stay disabled. [Discord OAuth2](https://docs.discord.com/developers/topics/oauth2#oauth2-urls)
 
 | Browser origin | Redirect to register |
 | --- | --- |
@@ -85,7 +93,7 @@ commands.example.com {
 }
 ```
 
-Public access needs only the first two paths. Set `reference.dashboardOrigin` to the administrator’s tunnel origin and use the same value for the server’s `DISCORD_DASHBOARD_ORIGIN`.
+Public access needs only the first two paths. Set `DISCORD_DASHBOARD_ORIGIN` to the administrator’s tunnel origin. With `reference.showAdminLink: false`, administrators can bookmark the tunnel URL and open it directly.
 
 ## Build a custom page
 

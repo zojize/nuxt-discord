@@ -23,6 +23,9 @@ delete env.NITRO_PRESET
 delete env.SERVER_PRESET
 delete env.DISCORD_TOKEN
 delete env.DISCORD_CLIENT_ID
+delete env.DISCORD_CLIENT_SECRET
+delete env.FIXTURE_CUSTOM_ACCESS
+delete env.FIXTURE_PRIVATE_LINK
 delete env.FIXTURE_RUNTIME_REPLY
 delete env.FIXTURE_DISCORD_API
 delete env.FIXTURE_HOSTED_DASHBOARD
@@ -49,6 +52,9 @@ try {
   for (const path of ['discord', 'api/discord'])
     assert.equal(existsSync(join(hosted, 'public', path)), false, `prerendered private route: ${path}`)
   await checkServer('ready', hosted)
+  const privateDashboard = join(deployment, 'private')
+  buildServer(privateDashboard, { ...env, FIXTURE_HOSTED_DASHBOARD: '1', FIXTURE_PRIVATE_LINK: '1' })
+  await checkServer('ready', privateDashboard, true)
   console.log('Standalone production server passed credentials, gateway, private dashboard and graceful shutdown checks.')
 }
 finally {
@@ -74,7 +80,7 @@ function buildServer(target, buildEnv) {
   assert.equal(dashboardRouter, buildEnv.FIXTURE_HOSTED_DASHBOARD === '1', 'compiled Vue router contains dashboard pages only in opted-in builds')
 }
 
-async function checkServer(mode, hosted) {
+async function checkServer(mode, hosted, privateDashboard = false) {
   const runtimeEnv = { ...env, NODE_ENV: 'production', NITRO_PORT: '0', NITRO_HOST: '127.0.0.1', TEST_GATEWAY: mode, FIXTURE_RUNTIME_REPLY: 'pong' }
   if (hosted) {
     const port = createServer().listen(0, '127.0.0.1')
@@ -83,6 +89,10 @@ async function checkServer(mode, hosted) {
     await new Promise(resolve => port.close(resolve))
     runtimeEnv.DISCORD_DASHBOARD_ORIGIN = `http://127.0.0.1:${runtimeEnv.NITRO_PORT}`
     runtimeEnv.DISCORD_DASHBOARD_PASSWORD_SHA256 = createHash('sha256').update('fixture-only').digest('hex')
+    if (privateDashboard)
+      runtimeEnv.FIXTURE_CUSTOM_ACCESS = '1'
+    else
+      runtimeEnv.DISCORD_CLIENT_SECRET = 'fixture-confidential-client'
   }
   if (mode === 'reference-only')
     runtimeEnv.NUXT_DISCORD_AUTO_START = 'false'
@@ -108,7 +118,10 @@ async function checkServer(mode, hosted) {
       }
       const url = log.match(/Listening on (http:\/\/\S+)/)?.[1]
       assert.ok(url, log)
-      if (hosted) {
+      if (privateDashboard) {
+        await checkPrivateDashboard(url)
+      }
+      else if (hosted) {
         await checkDashboard(url)
       }
       else {
@@ -126,6 +139,8 @@ async function checkServer(mode, hosted) {
       }
       child.kill('SIGTERM')
       assert.deepEqual(await closed, [0, null], log)
+      if (hosted && !privateDashboard)
+        checkAudit(log)
       if (mode === 'ready')
         assert.match(log, /fixture gateway closed/)
       else
@@ -147,13 +162,52 @@ async function checkServer(mode, hosted) {
   }
 }
 
+async function checkPrivateDashboard(url) {
+  const page = await fetch(new URL('/commands?locale=ja', url))
+  assert.equal(page.status, 200)
+  const html = await page.text()
+  assert.match(html, /\/ピン/)
+  assert.doesNotMatch(html, /Admin sign-in|localhost:3435|ref-admin-entry"/)
+  const session = new URL('/__discord-auth/session', url)
+  assert.equal((await fetch(session)).status, 401)
+  const cookie = await signInDashboard(url, 'outsider')
+  const response = await fetch(session, { headers: { cookie } })
+  assert.deepEqual(await response.json(), { access: 'read' })
+  const denied = await fetch(new URL('/api/discord/slash-command/register', url), {
+    method: 'POST',
+    headers: { cookie, origin: new URL(url).origin },
+  })
+  assert.equal(denied.status, 403)
+}
+
+function checkAudit(log) {
+  const records = [...log.matchAll(/^fixture audit (.+)$/gm)].map(match => JSON.parse(match[1]))
+  const entries = [...log.matchAll(/Dashboard audit (\{.+\})/g)].map(match => JSON.parse(match[1]))
+  assert.deepEqual(entries, records)
+  assert.doesNotMatch(log, /fixture-confidential-client|private-setting-value|private-command-text/)
+  const owner = '100000000000000002'
+  const reader = '100000000000000003'
+  for (const record of records)
+    assert.ok(Number.isFinite(Date.parse(record.timestamp)))
+  assert.deepEqual(records.map(({ timestamp, ...fields }) => fields), [
+    { userId: owner, action: 'test', status: 'ok', command: 'ping' },
+    { userId: owner, action: 'test', status: 'error' },
+    { userId: owner, action: 'sync', status: 'ok' },
+    { userId: owner, action: 'settings', status: 'ok' },
+    { userId: owner, action: 'settings', status: 'error' },
+    { userId: reader, action: 'test', status: 'denied' },
+    { userId: reader, action: 'sync', status: 'denied' },
+    { userId: reader, action: 'autocomplete', status: 'denied' },
+  ])
+}
+
 async function checkDashboard(url) {
   const get = (path, headers = {}) => fetch(new URL(path, url), { headers })
-  const post = (path, cookie, origin = new URL(url).origin) => fetch(new URL(path, url), {
+  const post = (path, cookie, origin = new URL(url).origin, body = { name: 'ping' }) => fetch(new URL(path, url), {
     method: 'POST',
     redirect: 'manual',
     headers: { 'content-type': 'application/json', cookie, origin },
-    body: JSON.stringify({ name: 'ping' }),
+    body: JSON.stringify(body),
   })
   const reference = await get('/api/discord/reference')
   assert.equal(reference.status, 200)
@@ -208,12 +262,20 @@ async function checkDashboard(url) {
   const run = '/api/discord/slash-command/test'
   assert.equal((await post(run, owner, 'https://other.example')).status, 403)
   assert.equal((await (await post(run, owner)).json()).response, 'pong')
+  const unknown = await post(run, owner, undefined, { name: 'private-command-text', userId: 'spoofed' })
+  assert.equal((await unknown.json()).ok, false)
+  assert.equal((await post('/api/discord/slash-command/register', owner)).status, 200)
+  const saved = await post('/api/settings', owner, undefined, { label: 'private-setting-value' })
+  assert.deepEqual(await saved.json(), { saved: true })
+  assert.equal((await post('/api/settings', owner)).status, 400)
 
   const reader = await signInDashboard(url, 'reader')
   assert.deepEqual(await (await get('/__discord-auth/session', { cookie: reader })).json(), { access: 'read' })
   assert.equal((await get('/api/discord/activity', { cookie: reader })).status, 200)
   assert.equal((await post(run, reader)).status, 403)
   assert.equal((await post('/api/discord/slash-command/register', reader)).status, 403)
+  assert.equal((await post('/api/discord/slash-command/autocomplete', reader)).status, 403)
+  assert.equal((await post('/api/settings', reader)).status, 403)
 
   const outsider = await signInDashboard(url, 'outsider', loginPath, commandsPath)
   const denied = await get(commandsPath, { cookie: outsider, accept: 'text/html' })

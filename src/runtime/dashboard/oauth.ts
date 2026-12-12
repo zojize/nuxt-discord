@@ -1,5 +1,7 @@
 import type { H3Event } from 'h3'
+import { Buffer } from 'node:buffer'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import process from 'node:process'
 import { deleteCookie, getCookie, getMethod, getQuery, setCookie, setResponseHeader, setResponseStatus } from 'h3'
 
 type Audience = 'dashboard' | 'reference'
@@ -96,11 +98,20 @@ function reject(event: H3Event, status: number, message: string) {
 }
 
 async function identifyUser(clientId: string, redirectUri: string, verifier: string, code: string, sharedGuilds?: OAuthOptions['sharedGuilds']) {
+  const secret = process.env.DISCORD_CLIENT_SECRET
+  const headers = new Headers()
+  const body = new URLSearchParams({ grant_type: 'authorization_code', redirect_uri: redirectUri, code_verifier: verifier, code })
+  if (secret)
+    headers.set('authorization', `Basic ${Buffer.from(`${clientId}:${secret}`).toString('base64')}`)
+  else
+    body.set('client_id', clientId)
+
   const exchange = await fetch('https://discord.com/api/v10/oauth2/token', {
     method: 'POST',
     redirect: 'error',
     signal: AbortSignal.timeout(8000),
-    body: new URLSearchParams({ grant_type: 'authorization_code', client_id: clientId, redirect_uri: redirectUri, code_verifier: verifier, code }),
+    headers,
+    body,
   })
   if (!exchange.ok)
     return

@@ -8,18 +8,24 @@ Run the Nuxt dev server and open `/discord` to manage your development bot. To s
 
 ## Hosting a private dashboard
 
-Enable the dashboard before building your Node server. The dashboard and the bot share one process. Use a dedicated origin such as `https://bot.example.com` because dashboard sign-in protects the Nuxt application. Enabling a command reference adds dedicated reference endpoints with their own access policy.
+Enable the dashboard before building your Node server. The dashboard and the bot share one process. Use a dedicated app because dashboard sign-in protects the entire Nuxt application, including custom server routes. The [command reference](/guide/command-reference) has its own access policy.
 
 ```ts
 export default defineNuxtConfig({
   modules: ['nuxt-discord'],
-  discord: { dashboard: true },
+  discord: {
+    dashboard: true,
+    reference: { access: 'public', showAdminLink: false },
+  },
 })
 ```
 
-1. Set `DISCORD_DASHBOARD_ORIGIN` in the running service’s environment to the origin people use in their browser. Include any non-default port. Omit paths and the trailing slash.
-2. Open your bot application in the [Discord Developer Portal](https://discord.com/developers/applications). In **OAuth2**, enable **Public Client** for the PKCE code exchange. Under **Redirects**, choose **Add Redirect**, enter the exact callback URL and select **Save Changes**. Register each distinct dashboard callback once. Redeployments at the same address reuse it.
-3. Start the built server with its `DISCORD_TOKEN` and `DISCORD_CLIENT_ID`. Open `/discord` on the dashboard origin and choose **Sign in with Discord**. This flow uses the `identify` scope and PKCE. The bot’s existing credentials are sufficient.
+In this example, readers can open `/commands`. Administrators open `/discord` directly. Set `showAdminLink: true` to offer a sign-in link on the reference. Link visibility only affects navigation. To keep the dashboard off the public network, bind the server to loopback and [forward only the reference routes](/guide/command-reference#configure-discord-sign-in) from the public site.
+
+1. Set `DISCORD_DASHBOARD_ORIGIN` to the address administrators use in their browser. Include any non-default port. Omit paths and the trailing slash.
+2. Open your application in the [Discord Developer Portal](https://discord.com/developers/applications). Under **OAuth2** → **Redirects**, register the exact callback URL for that origin and save it.
+3. Set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID` in the server environment. To authenticate the server to Discord, also set `DISCORD_CLIENT_SECRET` to the OAuth2 client secret from that application. Keep the secret in the running server’s environment.
+4. Start the built server. Open `/discord` on the dashboard origin and choose **Sign in with Discord**.
 
 | Deployment | `DISCORD_DASHBOARD_ORIGIN` | Redirect to register in Discord |
 | --- | --- | --- |
@@ -28,12 +34,24 @@ export default defineNuxtConfig({
 
 The callback path starts at the root of the dashboard origin. Behind a local HTTPS reverse proxy, bind Nitro to loopback and preserve the browser-facing `Host` header. With an SSH tunnel, use the browser’s local hostname and forwarded port.
 
+Dashboard sign-in requests only `identify`. Both modes use the authorization code flow with S256 PKCE. A configured client secret also authenticates the server at the token endpoint. If Discord rejects it, sign-in fails. With the variable unset, the server uses PKCE alone. Both modes work with **Public Client** disabled. [Discord OAuth2](https://docs.discord.com/developers/topics/oauth2#oauth2-urls)
+
+## Dashboard permissions
+
 | Discord application access | Dashboard permissions |
 | --- | --- |
 | Personal owner, team owner, accepted team admin or developer | View the dashboard, run commands in the tester, and sync commands to Discord |
 | Accepted read-only team member | View the dashboard, activity, and registry differences |
 
-Manage collaborators in the application's developer team. The dashboard checks current permissions with Discord before executing a command or syncing. Sign out from the dashboard header to end your session.
+By default, the dashboard checks current application permissions with Discord before each management action. For reads it caches roles for up to 15 seconds. Sessions expire after eight hours or when the server restarts. Sign out from the dashboard header to end your session earlier.
+
+To use your Nuxt app’s own permissions after Discord sign-in, register a [dashboard authorization hook](/guide/hooks#dashboard-authorization). An explicit management grant covers the entire protected app, including custom routes.
+
+## Administrative audit log
+
+The hosted server writes a `Dashboard audit` line with a JSON record for each command test, autocomplete request and manual sync by a signed-in user. Records include the timestamp, verified Discord user ID, action and outcome. A resolved command includes its canonical name. Outcomes are `ok`, `denied`, `error`, and `partial` for a sync that succeeded in only some scopes.
+
+Use the [audit hook](/guide/hooks#dashboard-audit) to store records outside the server logs or to record changes made by your own settings routes. The dashboard’s **Activity** page shows live bot interactions separately.
 
 ## Pages
 

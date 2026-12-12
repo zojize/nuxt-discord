@@ -1,8 +1,8 @@
 import type { APIApplication } from 'discord.js'
+import type { DashboardRole } from '../../types'
 import process from 'node:process'
 
-type DashboardRole = 'manage' | 'read'
-type DashboardAccess = DashboardRole | 'forbidden' | 'unavailable'
+export type DashboardAccess = DashboardRole | 'forbidden' | 'unavailable'
 
 const readPaths = new Set([
   '/',
@@ -19,7 +19,7 @@ const readPaths = new Set([
   '/api/discord/slash-command/remote-all',
 ])
 
-function isReadRequest(method: string, pathname: string) {
+export function isReadRequest(method: string, pathname: string) {
   if (method === 'POST')
     return pathname === '/api/discord/slash-command/remote-diff'
   if (method !== 'GET' && method !== 'HEAD')

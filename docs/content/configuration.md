@@ -62,7 +62,7 @@ Set this boolean to `true` before building to include the Discord-authenticated 
 
 ### `reference`
 
-Set the audience for the generated command guide and read-only metadata API. The default is `false`. Choose `public`, `authenticated`, `members` or `private` as the `access` property. Set `page: false` to supply your own page. To link the generated guide to a dashboard on another origin, set `dashboardOrigin` to the dashboard’s HTTPS or HTTP loopback origin. [Command reference configuration](/guide/command-reference)
+Set the audience for the generated command guide and read-only metadata API. The default is `false`. Choose `public`, `authenticated`, `members` or `private` as the `access` property. Set `page: false` to supply your own page. Set `showAdminLink: false` to hide the sign-in link independently of dashboard access. For a separately hosted dashboard, supply `dashboardOrigin`. Loopback destinations require `showAdminLink: true`. [Command reference configuration](/guide/command-reference#link-to-the-dashboard)
 
 ### `guilds`
 
@@ -103,6 +103,7 @@ Set `watch.sync` to `false` for manual registration. Sync replaces the command l
 | --- | --- | --- |
 | `DISCORD_TOKEN` | Running bot, dashboard, private and member references | Bot token from Discord Developer Portal |
 | `DISCORD_CLIENT_ID` | Running bot, dashboard and authenticated references | Application ID from Discord Developer Portal |
+| `DISCORD_CLIENT_SECRET` | Optional | Server-only OAuth2 client secret for dashboard and reference sign-in. Both flows use S256 PKCE. |
 | `DISCORD_GUILD_ID` | No | Comma-separated guild IDs for guild commands |
 | `DISCORD_DASHBOARD_ORIGIN` | Hosted dashboard only | Browser-facing origin, for example `https://bot.example.com` |
 | `DISCORD_REFERENCE_ORIGIN` | Authenticated command reference | Browser-facing reference origin. Defaults to the dashboard origin. |
