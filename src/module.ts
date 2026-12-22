@@ -94,6 +94,13 @@ export default defineNuxtModule<NuxtDiscordOptions>({
       }
     }
 
+    if (discordOptions.health === true) {
+      // Handle only the two probes before authentication. Never skip auth for a prefix.
+      addServerHandler({ middleware: true, handler: ctx.resolve.module('runtime/health') })
+      for (const route of ['/__discord-health/live', '/__discord-health/ready'])
+        extendRouteRules(route, { prerender: false, cache: false, isr: false, swr: false }, { override: true })
+    }
+
     if (hostedDashboard) {
       addServerHandler({ middleware: true, handler: ctx.resolve.module(reference ? 'runtime/reference/hosted' : 'runtime/dashboard/auth') })
       for (const route of ['/discord', '/discord/**', '/api/discord', '/api/discord/**'])
@@ -101,6 +108,7 @@ export default defineNuxtModule<NuxtDiscordOptions>({
       for (const [path, method] of [
         ['catalog', 'get'],
         ['activity', 'get'],
+        ['health', 'get'],
         ['slash-command/all', 'get'],
         ['slash-command/remote-all', 'get'],
         ['slash-command/remote-diff', 'post'],

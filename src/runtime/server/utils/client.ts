@@ -12,6 +12,8 @@ import { effectScope, isRef, onScopeDispose } from 'vue'
 import { interactionSender, scheduleAcknowledgement } from '../../acknowledgement'
 import { DiscordConfigurationError, discordDiagnostic, logDiscordFailure } from '../../diagnostics'
 import { currentInvocation, runInvocation, setInvocationFields } from '../../discordInvocation'
+import { GatewayHealth } from '../../gatewayHealth'
+import { InteractionHealth } from '../../interactionHealth'
 import { logger } from '../../logger'
 import { resolveMiddlewareTags } from '../../middleware'
 import { CommandRegistration, commandScopes, planRegistrations } from '../../registration'
@@ -128,6 +130,8 @@ const LISTENER_CHANNEL_ACCESSORS: Record<string, (...args: any[]) => TextBasedCh
 
 export class DiscordClient {
   #client: InternalClient | null = null
+  #gateway: GatewayHealth
+  #interactions = new InteractionHealth()
   public get internalClient() {
     return this.#client
   }
@@ -142,7 +146,11 @@ export class DiscordClient {
   #registration: CommandRegistration
   #registeredGuildOverrides = new Map<string, boolean>()
 
-  constructor() {
+  constructor({ timeout: gatewayTimeout, onFailure = logDiscordFailure }: { timeout?: number, onFailure?: (message: string) => void } = {}) {
+    this.#gateway = new GatewayHealth((message) => {
+      void this.stop().catch(error => logDiscordFailure('Failed to close Discord client:', error))
+      onFailure(message)
+    }, gatewayTimeout)
     if (!process.env.DISCORD_TOKEN) {
       throw new DiscordConfigurationError('DISCORD_TOKEN environment variable is not set')
     }
@@ -180,6 +188,7 @@ export class DiscordClient {
 
     const connection = new AbortController()
     this.#connection = connection
+    this.#gateway.start(connection.signal)
     this.#starting = this.#connect(options, connection.signal).catch(async (error) => {
       if (!connection.signal.aborted)
         await this.stop()
@@ -194,7 +203,10 @@ export class DiscordClient {
     signal.throwIfAborted()
     const client = new InternalClient(this.#clientOptions)
     this.#client = client
-    client.on(Events.InteractionCreate, interaction => this.dispatchInteraction(interaction))
+    this.#gateway.observe(client, signal)
+    const dispatch = (interaction: Interaction) => this.dispatchInteraction(interaction)
+    client.on(Events.InteractionCreate, dispatch)
+    signal.addEventListener('abort', () => client.off(Events.InteractionCreate, dispatch), { once: true })
     this.startScope()
     this.#attachListeners(this.#listeners)
     await Promise.all([once(client, Events.ClientReady, { signal }), client.login(this.#token)])
@@ -211,8 +223,10 @@ export class DiscordClient {
   }
 
   #attachListeners(listeners: ListenerDefinition[]) {
-    if (!this.#client)
+    const client = this.#client
+    if (!client || !listeners.length)
       return
+    const detach: Array<() => void> = []
     for (const listener of listeners) {
       const accessor = LISTENER_CHANNEL_ACCESSORS[listener.event]
       const handler = async (...args: unknown[]) => {
@@ -229,15 +243,18 @@ export class DiscordClient {
         }
       }
       if (listener.once) {
-        this.#client.once(listener.event, handler)
+        client.once(listener.event, handler)
       }
       else {
-        this.#client.on(listener.event, handler)
+        client.on(listener.event, handler)
       }
+      detach.push(() => client.off(listener.event, handler))
     }
-    if (listeners.length > 0) {
-      logger.log(`Registered ${listeners.length} event listener(s)`)
-    }
+    this.#connection?.signal.addEventListener('abort', () => {
+      for (const remove of detach)
+        remove()
+    }, { once: true })
+    logger.log(`Registered ${listeners.length} event listener(s)`)
   }
 
   public addContextMenus(menus: (ContextMenuDefinition & { name: string })[]) {
@@ -262,6 +279,9 @@ export class DiscordClient {
     }
 
     const type = menu ? 'context-menu' : interaction.isAutocomplete() ? 'autocomplete' : 'command'
+    const finish = options.simulation ? undefined : this.#interactions.start()
+    if (finish)
+      scope.run(() => onScopeDispose(() => finish('cancelled')))
     const start = Date.now()
     const ctx = { interaction, type }
     const middleware: Record<string, unknown> = {}
@@ -269,9 +289,14 @@ export class DiscordClient {
     let command: SlashCommandRuntime | SlashCommandSubcommandRuntime | undefined
     let activityDetail: string | undefined
     let cancelAcknowledgement: (() => void) | undefined
+    let expired = false
     if (!options.simulation && this.#interactionTimeout !== 0) {
       const timeout = this.#interactionTimeout ?? Math.max(0, DiscordClient.DISCORD_TOKEN_LIFETIME - (start - (interaction.createdTimestamp ?? start)))
-      const timer = setTimeout(dispose, timeout)
+      const timer = setTimeout(() => {
+        expired = true
+        finish?.('timeout')
+        dispose()
+      }, timeout)
       timer.unref()
       scope.run(() => onScopeDispose(() => clearTimeout(timer)))
     }
@@ -306,7 +331,9 @@ export class DiscordClient {
         if (!command)
           throw new UnknownCommandError(`Unknown slash command "${interaction.commandName}"`)
         if (interaction.isAutocomplete()) {
-          await this.#handleAutocomplete(interaction, command, scope)
+          const timedOut = await this.#handleAutocomplete(interaction, command, scope)
+          if (timedOut)
+            finish?.('timeout')
           return
         }
         if (!command.execute && command.load)
@@ -355,6 +382,12 @@ export class DiscordClient {
     }
     finally {
       cancelAcknowledgement?.()
+      if (expired && result.status === 'ok') {
+        result.status = 'error'
+        activityDetail = 'Interaction timed out'
+        result.detail = activityDetail
+      }
+      finish?.(result.status)
       if (!options.simulation && type !== 'autocomplete') {
         this.#logActivity({
           type,
@@ -482,7 +515,11 @@ export class DiscordClient {
   }
 
   public isReady(): boolean {
-    return this.#client?.isReady() ?? false
+    return this.#gateway.isReady(this.#client)
+  }
+
+  public getHealth() {
+    return { ready: this.isReady(), gateway: this.#gateway.snapshot(), interactions: this.#interactions.snapshot() }
   }
 
   public addSlashCommand(command: SlashCommandRuntime) {
@@ -603,7 +640,7 @@ export class DiscordClient {
       return this.#respond(step.value, interaction, scope)
   }
 
-  async #handleAutocomplete(interaction: AutocompleteInteraction, command: SlashCommandRuntime | SlashCommandSubcommandRuntime, scope: EffectScope): Promise<void> {
+  async #handleAutocomplete(interaction: AutocompleteInteraction, command: SlashCommandRuntime | SlashCommandSubcommandRuntime, scope: EffectScope): Promise<boolean> {
     const choices = async () => {
       if (!command.execute && command.load)
         Object.assign(command, await command.load())
@@ -616,15 +653,16 @@ export class DiscordClient {
     }
     // Autocomplete has no deferred response. Send an empty list before the
     // gateway deadline if command loading or the user's lookup runs long.
-    const fallback = Promise.withResolvers<[]>()
+    const fallback = Promise.withResolvers<null>()
     const elapsed = Date.now() - (interaction.createdTimestamp ?? Date.now())
-    const timer = setTimeout(() => fallback.resolve([]), Math.max(0, 2000 - elapsed))
+    const timer = setTimeout(() => fallback.resolve(null), Math.max(0, 2000 - elapsed))
     timer.unref()
-    scope.run(() => onScopeDispose(() => fallback.resolve([])))
+    scope.run(() => onScopeDispose(() => fallback.resolve(null)))
     try {
       const result = await Promise.race([choices(), fallback.promise])
       if (scope.active && !interaction.responded)
-        await interaction.respond(result.slice(0, 25))
+        await interaction.respond(result === null ? [] : result.slice(0, 25))
+      return result === null
     }
     finally {
       clearTimeout(timer)

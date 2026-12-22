@@ -56,6 +56,16 @@ Directory containing command files and locales, relative to project root.
 
 Whether to automatically connect the bot on server startup. Set to `false` if you want to start the bot manually via hooks.
 
+### `health`
+
+Set `health: true` before building to enable `GET` and `HEAD` on `/__discord-health/live` and `/__discord-health/ready`. Both routes are **unauthenticated**, even with a private dashboard. They return only an `ok` flag. The default is `false`. [Check a deployment](/installation#check-a-deployment)
+
+### `gatewayTimeout`
+
+An auto-started production bot exits with code 1 if startup or a continuous gateway outage lasts this many milliseconds. The default is `0`, which lets Discord.js keep trying to reconnect. The timeout starts with the first interruption and clears once all affected shards are back. It does not apply in development or with `autoStart: false`.
+
+Use a whole number from `0` to `2147483647`. You can override it at launch with `NUXT_DISCORD_GATEWAY_TIMEOUT`. Enable it only with a supervisor that backs off between restarts. [Gateway recovery](/installation#gateway-recovery)
+
 ### `dashboard`
 
 Set this boolean to `true` before building to include the Discord-authenticated dashboard in the production Node server. It defaults to `false`. The development dashboard is available at `/discord`. [Dashboard hosting and OAuth setup](/dashboard#hosting-a-private-dashboard)
@@ -108,3 +118,6 @@ Set `watch.sync` to `false` for manual registration. Sync replaces the command l
 | `DISCORD_DASHBOARD_ORIGIN` | Hosted dashboard only | Browser-facing origin, for example `https://bot.example.com` |
 | `DISCORD_REFERENCE_ORIGIN` | Authenticated command reference | Browser-facing reference origin. Defaults to the dashboard origin. |
 | `DISCORD_OWNER_ID` | No | User ID checked by the `ownerOnly` command middleware. Dashboard access follows Discord application ownership and team membership. |
+| `NUXT_DISCORD_GATEWAY_TIMEOUT` | No | Milliseconds before an auto-started production bot exits during a continuous outage. Defaults to `0`. |
+| `NUXT_DISCORD_AUTO_START` | No | Set to `false` to skip gateway login on startup. |
+| `NUXT_DISCORD_SYNC` | No | Set to `false` to skip automatic registration, including when a token is available with auto-start disabled. |

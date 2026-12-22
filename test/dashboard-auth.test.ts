@@ -46,7 +46,7 @@ describe('private dashboard origin', () => {
   afterEach(() => vi.unstubAllEnvs())
   afterAll(() => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())))
 
-  it.each(['/discord', '/discord/activity', '/api/discord/activity', '/api/discord/slash-command/register', '/__discord-auth/session', '/'])('requires a Discord session on %s', async (path) => {
+  it.each(['/discord', '/discord/activity', '/api/discord/activity', '/api/discord/health', '/api/discord/slash-command/register', '/__discord-auth/session', '/'])('requires a Discord session on %s', async (path) => {
     const response = await fetch(origin + path, { headers: { authorization: 'Basic YWRtaW46cGFzc3dvcmQ=' } })
     expect(response.status).toBe(401)
     expect(response.headers.has('www-authenticate')).toBe(false)

@@ -12,16 +12,39 @@ const app = { id: bot.id, flags: 0 }
 const user = { id: '100000000000000002', username: 'member', discriminator: '0000', avatar: null }
 
 export async function testGatewayResume(deployment, env) {
-  for (const closeCode of [GatewayCloseCodes.DisallowedIntents, GatewayCloseCodes.AuthenticationFailed])
-    await runGateway(deployment, env, closeCode)
-  console.log('Standalone Discord gateway resumed its session, replied after reconnect, and exited on fatal shard closes.')
+  for (const scenario of [
+    { closeCode: GatewayCloseCodes.DisallowedIntents },
+    { drop: true, closeCode: GatewayCloseCodes.AuthenticationFailed },
+    { invalidate: true, closeCode: GatewayCloseCodes.InvalidShard },
+    { stall: 'startup' },
+    { stall: 'resume' },
+  ]) {
+    await runGateway(deployment, env, scenario)
+  }
+  console.log('Gateway passed readiness, socket loss, resume, invalid session, fatal close and stalled connection tests.')
 }
 
-async function runGateway(deployment, env, closeCode) {
+export async function checkProbes(url, ready) {
+  for (const [probe, ok] of [['live', true], ['ready', ready]]) {
+    const path = new URL(`/__discord-health/${probe}`, url)
+    for (const method of ['GET', 'HEAD']) {
+      const response = await fetch(path, { method, redirect: 'manual', signal: AbortSignal.timeout(3000) })
+      assert.equal(response.status, ok ? 200 : 503, `${method} ${path} with ready=${ready}`)
+      assert.match(response.headers.get('cache-control'), /no-store/)
+      if (method === 'GET')
+        assert.deepEqual(await response.json(), { ok })
+      else
+        assert.equal(await response.text(), '')
+    }
+  }
+}
+
+async function runGateway(deployment, env, { drop, invalidate, closeCode, stall }) {
   const exchanges = []
   const callbacks = []
   const session = 'loopback-session'
   const failed = Promise.withResolvers()
+  const listening = Promise.withResolvers()
   const http = createServer((req, res) => handleRequest(req, res).catch(failed.reject))
   const gateway = new WebSocketServer({ server: http })
   http.listen(0, '127.0.0.1')
@@ -35,17 +58,21 @@ async function runGateway(deployment, env, closeCode) {
   gateway.on('connection', (connection) => {
     socket = connection
     connection.send(JSON.stringify({ op: GatewayOpcodes.Hello, d: { heartbeat_interval: 1000 } }))
-    connection.on('message', (data) => {
+    connection.on('message', async (data) => {
       try {
         const { op, d } = JSON.parse(data)
         if (op === GatewayOpcodes.Heartbeat) {
           connection.send(JSON.stringify({ op: GatewayOpcodes.HeartbeatAck, d: null }))
         }
         else if (op === GatewayOpcodes.Identify) {
-          assert.deepEqual(exchanges, [], 'a reconnect should resume the existing session')
+          const freshSession = invalidate && exchanges.length > 0
+          assert.deepEqual(exchanges, freshSession ? ['identify', 'reply', 'resume'] : [], 're-identify only when a session is invalid')
           identifiedSocket = connection
           exchanges.push('identify')
-          dispatch(GatewayDispatchEvents.Ready, { v: 10, session_id: session, resume_gateway_url: wsURL, user: bot, guilds: [], application: app })
+          await checkProbes(await listening.promise, false)
+          if (stall === 'startup')
+            return
+          dispatch(GatewayDispatchEvents.Ready, { v: 10, session_id: freshSession ? 'replacement' : session, resume_gateway_url: wsURL, user: bot, guilds: [], application: app })
           sendPing()
         }
         else if (op === GatewayOpcodes.Resume) {
@@ -54,6 +81,13 @@ async function runGateway(deployment, env, closeCode) {
           assert.equal(d.session_id, session)
           assert.equal(d.seq, sequence)
           exchanges.push('resume')
+          await checkProbes(await listening.promise, false)
+          if (stall === 'resume')
+            return
+          if (invalidate) {
+            connection.send(JSON.stringify({ op: GatewayOpcodes.InvalidSession, d: false }))
+            return
+          }
           dispatch(GatewayDispatchEvents.Resumed, {})
           sendPing()
         }
@@ -101,10 +135,16 @@ async function runGateway(deployment, env, closeCode) {
     assert.equal(payload.data.content, 'pong')
     res.writeHead(204).end()
     exchanges.push('reply')
-    if (exchanges.length === 2)
-      socket.send(JSON.stringify({ op: GatewayOpcodes.Reconnect, d: null }))
-    else
+    await checkProbes(await listening.promise, true)
+    if (exchanges.length === 2) {
+      if (drop)
+        socket.terminate()
+      else
+        socket.send(JSON.stringify({ op: GatewayOpcodes.Reconnect, d: null }))
+    }
+    else {
       socket.close(closeCode, 'fixture fatal disconnect')
+    }
   }
 
   const child = spawn(process.execPath, ['server/index.mjs'], {
@@ -119,19 +159,33 @@ async function runGateway(deployment, env, closeCode) {
       FIXTURE_RUNTIME_REPLY: 'pong',
       FIXTURE_DISCORD_API: `http://${origin}/api`,
       NUXT_DISCORD_SYNC: 'false',
+      NUXT_DISCORD_GATEWAY_TIMEOUT: stall ? '3000' : '0',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   let log = ''
-  for (const stream of [child.stdout, child.stderr])
-    stream.on('data', (chunk) => { log += chunk })
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.on('data', (chunk) => {
+      log += chunk
+      const url = log.match(/Listening on (http:\/\/\S+)/)?.[1]
+      if (url)
+        listening.resolve(url)
+    })
+  }
   const closed = once(child, 'close')
   const timeout = setTimeout(() => failed.reject(new Error(`Timed out at ${exchanges.join(' → ')}.\n${log}`)), 20000)
   try {
     const [code, signal] = await Promise.race([closed, failed.promise])
     assert.deepEqual([code, signal], [1, null], log)
-    assert.deepEqual(exchanges, ['identify', 'reply', 'resume', 'reply'], log)
-    assert.match(log, new RegExp(`Discord shard 0.*${closeCode}`))
+    if (closeCode) {
+      assert.deepEqual(exchanges, ['identify', 'reply', 'resume', ...invalidate ? ['identify'] : [], 'reply'], log)
+      assert.match(log, new RegExp(`Discord shard 0.*${closeCode}`))
+      assert.doesNotMatch(log, /fixture fatal disconnect/)
+    }
+    else {
+      assert.deepEqual(exchanges, stall === 'startup' ? ['identify'] : ['identify', 'reply', 'resume'], log)
+      assert.match(log, /Discord gateway unavailable for 3000 ms/)
+    }
   }
   finally {
     clearTimeout(timeout)

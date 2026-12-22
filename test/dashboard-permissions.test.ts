@@ -67,7 +67,7 @@ describe('hosted dashboard application permissions', () => {
   })
 
   it('allows read-only members to navigate and query the registry', async () => {
-    for (const path of ['/', '/favicon.ico', '/discord', '/discord/slash-commands', '/discord/context-menus', '/discord/listeners', '/discord/activity', '/__discord-auth/session', '/api/discord/activity', '/api/discord/catalog', '/api/discord/slash-command/all', '/api/discord/slash-command/remote-all', '/_nuxt/a-B.js', '/_nuxt/builds/meta/test.json', '/api/_nuxt_icon/lucide.json']) {
+    for (const path of ['/', '/favicon.ico', '/discord', '/discord/slash-commands', '/discord/context-menus', '/discord/listeners', '/discord/activity', '/__discord-auth/session', '/api/discord/activity', '/api/discord/health', '/api/discord/catalog', '/api/discord/slash-command/all', '/api/discord/slash-command/remote-all', '/_nuxt/a-B.js', '/_nuxt/builds/meta/test.json', '/api/_nuxt_icon/lucide.json']) {
       for (const method of ['HEAD', 'GET'])
         expect(await access(reader, method, path), `${method} ${path}`).toBe('read')
     }

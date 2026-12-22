@@ -1,11 +1,12 @@
 import type { DiscordClient } from './client'
 import { createError } from 'h3'
+import { activeClient } from '../../activeClient'
 
 /**
- * Retrieves the Discord client from the event context.
+ * Retrieves this worker's Discord client.
  */
 export function useDiscordClient(): DiscordClient {
-  const client = (globalThis as any)[Symbol.for('discord-client')]
+  const client = activeClient()
 
   if (!client) {
     throw createError({

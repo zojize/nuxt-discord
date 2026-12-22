@@ -15,6 +15,7 @@ const readPaths = new Set([
   '/__discord-auth/session',
   '/api/discord/catalog',
   '/api/discord/activity',
+  '/api/discord/health',
   '/api/discord/slash-command/all',
   '/api/discord/slash-command/remote-all',
 ])

@@ -2,11 +2,11 @@ import type { SlashCommandRuntime } from '../../../types'
 import { join } from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
-import { Events } from 'discord.js'
 import contextMenus from 'discord/contextMenus'
 import listeners from 'discord/listeners'
 import slashCommands from 'discord/slashCommands'
 import { defineNitroPlugin, useRuntimeConfig } from 'nitropack/runtime'
+import { installClient } from '../../activeClient'
 import { logDiscordFailure } from '../../diagnostics'
 import { DiscordClient } from '../utils/client'
 
@@ -28,13 +28,16 @@ export default defineNitroPlugin(async (nitro) => {
 
   let client: DiscordClient
   try {
-    client = new DiscordClient()
+    client = new DiscordClient({
+      timeout: !import.meta.dev && runtimeConfig.discord.autoStart ? runtimeConfig.discord.gatewayTimeout : 0,
+      onFailure: fail,
+    })
   }
   catch (error) {
     fail('Failed to initialize Discord client:', error)
     return
   }
-  ;(globalThis as any)[Symbol.for('discord-client')] = client
+  const uninstall = installClient(client)
 
   const publicDiscord = (runtimeConfig.public as any).discord as { wsUrl?: string } | undefined
   if (import.meta.dev && publicDiscord?.wsUrl) {
@@ -99,6 +102,7 @@ export default defineNitroPlugin(async (nitro) => {
   client.registerListeners(listeners)
   nitro.hooks.hook('close', () => {
     closed = true
+    uninstall()
     return client.stop()
   })
 
@@ -110,11 +114,6 @@ export default defineNitroPlugin(async (nitro) => {
   if (runtimeConfig.discord.autoStart) {
     try {
       await client.start(runtimeConfig.discord.client)
-      const gateway = client.internalClient
-      gateway?.on(Events.ShardDisconnect, (event, shard) => {
-        if (client.internalClient === gateway && !closed)
-          fail(`Discord shard ${shard} disconnected and cannot reconnect. Close code: ${event.code}`)
-      })
     }
     catch (error) {
       if (!closed)

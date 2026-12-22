@@ -456,6 +456,7 @@ describe('discord gateway interaction contracts', () => {
     vi.useFakeTimers()
     const gate = Promise.withResolvers<ApplicationCommandOptionChoiceData[]>()
     const run = bot.dispatchInteraction(registerAutocomplete(() => gate.promise))
+    expect(bot.getHealth().interactions.active).toBe(1)
     await vi.advanceTimersByTimeAsync(2500)
     expect(sdk.rest.post).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
       body: { type: InteractionResponseType.ApplicationCommandAutocompleteResult, data: { choices: [] } },
@@ -463,6 +464,13 @@ describe('discord gateway interaction contracts', () => {
     gate.resolve([{ name: 'late', value: 'late' }])
     await run
     expect(sdk.rest.post).toHaveBeenCalledOnce()
+    expect(bot.getHealth().interactions).toMatchObject({
+      active: 0,
+      succeeded: 0,
+      timedOut: 1,
+      lastFailureAt: expect.any(Number),
+      lastSuccessAt: null,
+    })
   })
 
   it('acknowledges slow context menus before their initial response expires', async () => {

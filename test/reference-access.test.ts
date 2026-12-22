@@ -117,6 +117,22 @@ describe('standalone command reference access', () => {
     expect(provider.mock.calls.map(([path]) => path)).toEqual([lookup, lookup])
   })
 
+  it('does not use a stale guild cache while a gateway shard is reconnecting', async () => {
+    const key = Symbol.for('discord-client')
+    Reflect.set(globalThis, key, {
+      isReady: () => false,
+      internalClient: { isReady: () => true, user: { id: '123' }, guilds: { cache: new Map() } },
+    })
+    try {
+      const response = await request('/__discord-reference/login', { access: 'members' })
+      expect(response.status).toBe(503)
+      expect(response.headers.get('location')).toBeNull()
+    }
+    finally {
+      Reflect.deleteProperty(globalThis, key)
+    }
+  })
+
   it('bounds an entire membership check when Discord slows down', async () => {
     let now = 0
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
