@@ -2,15 +2,20 @@ import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { resolve } from 'node:path'
 import process from 'node:process'
 
 // Resolve the copy that was traced into the deployed server, outside the consumer project.
-const require = createRequire(resolve('server/index.mjs'))
+const require = createRequire(process.argv[1])
 const { Client, Events, REST } = require('discord.js')
 
-REST.prototype.get = async () => []
-REST.prototype.put = async (_route, { body }) => body.map((command, index) => ({ ...command, id: String(index + 1) }))
+REST.prototype.get = async (route) => {
+  process.stdout.write(`fixture read ${route}\n`)
+  return []
+}
+REST.prototype.put = async (route, { body }) => {
+  process.stdout.write(`fixture write ${route}\n`)
+  return body.map((command, index) => ({ ...command, id: String(index + 1) }))
+}
 
 if (process.env.DISCORD_DASHBOARD_ORIGIN) {
   const accounts = { owner: '100000000000000002', reader: '100000000000000003', outsider: '100000000000000004' }
@@ -60,7 +65,10 @@ Client.prototype.login = async function (token) {
   assert.equal(token, 'fixture-only')
   if (process.env.TEST_GATEWAY === 'rejected')
     throw Object.assign(new Error('fixture-private-login-error'), { code: 'TokenInvalid' })
+  this.isReady = () => true
   this.emit(Events.ClientReady, this)
+  if (process.env.TEST_GATEWAY === 'restored')
+    return token
   setImmediate(() => this.emit(Events.InteractionCreate, {
     commandName: 'ping',
     user: { id: 'fixture' },

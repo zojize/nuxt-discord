@@ -2,13 +2,13 @@ import type { H3Event } from 'h3'
 import type { DiscordReferenceOptions } from '../../types'
 import process from 'node:process'
 import { createError, getMethod, getQuery, setResponseHeaders, setResponseStatus } from 'h3'
+import { activeClient } from '../activeClient'
 import { getDiscordSession, handleDashboardOAuth } from '../dashboard/oauth'
 import { acceptsOrigin } from '../dashboard/origin'
 import { dashboardAccessFor } from '../dashboard/permissions'
 import { renderReferenceAccessPage } from '../dashboard/signin'
 import { configuredOrigin } from '../dashboard/urls'
 import { isDiscordLocale } from '../localization'
-import { useDiscordClient } from '../server/utils/useDiscordClient'
 
 const authPaths = ['/__discord-reference/login', '/__discord-reference/callback', '/__discord-reference/logout']
 
@@ -154,14 +154,9 @@ export function referenceOAuth(event: H3Event, policy: DiscordReferenceOptions) 
   const { url, clientId } = signInConfig(event, policy)
   let sharedGuilds: ((ids: string[]) => string[]) | undefined
   if (policy.access === 'members' && !policy.guilds && !path.endsWith('/logout')) {
-    let client
-    try {
-      client = useDiscordClient().internalClient
-    }
-    catch {
-      // A metadata-only build can also use an explicit list of guilds.
-    }
-    if (!client?.isReady() || client.user.id !== clientId)
+    const bot = activeClient()
+    const client = bot?.internalClient
+    if (!bot?.isReady() || client?.user?.id !== clientId)
       throw createError({ statusCode: 503, statusMessage: 'The bot is unavailable for shared server verification.' })
     const guilds = client.guilds.cache
     sharedGuilds = ids => ids.filter(id => guilds.has(id))

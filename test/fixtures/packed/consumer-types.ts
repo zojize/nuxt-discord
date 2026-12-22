@@ -1,7 +1,7 @@
 import type { PublicRuntimeConfig, RuntimeConfig } from '@nuxt/schema'
 import type { Attachment, Role, User } from 'discord.js'
 import type { NitroApp } from 'nitropack/types'
-import type { DiscordCommandReference, DiscordLocale, DiscordReferenceOptions } from 'nuxt-discord'
+import type { DiscordCommandReference, DiscordHealth, DiscordLocale, DiscordReferenceOptions } from 'nuxt-discord'
 import menus from 'discord/contextMenus'
 import listeners from 'discord/listeners'
 import commands from 'discord/slashCommands'
@@ -40,6 +40,11 @@ export function checkConsumer(app: NitroApp, config: RuntimeConfig, publicConfig
   })
   app.hooks.hook('discord:client:ready', (client) => {
     client.isReady()
+    const health: DiscordHealth = client.getHealth()
+    health.interactions.lastSuccessAt?.toFixed()
+    health.gateway.reconnects.toFixed()
+    // @ts-expect-error The health snapshot does not include individual users.
+    void health.interactions.userId
     // @ts-expect-error A ready client has no such method.
     client.missingMethod()
   })

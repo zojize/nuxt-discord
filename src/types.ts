@@ -40,6 +40,12 @@ export interface NuxtDiscordOptions {
    */
   autoStart: boolean
 
+  /** Exit an auto-started production process after this many ms without a ready gateway. Disabled by default. */
+  gatewayTimeout?: number
+
+  /** Serve unauthenticated liveness and gateway readiness checks. Disabled by default. */
+  health?: boolean
+
   /** Build the authenticated dashboard into the production Node server. */
   dashboard?: boolean
 
@@ -95,6 +101,7 @@ export interface NuxtDiscordOptions {
 export interface DiscordRuntimeConfig {
   client: NuxtDiscordOptions['client']
   autoStart: boolean
+  gatewayTimeout: number
   sync: NuxtDiscordOptions['watch']['sync']
   guilds: string[]
   dir: string
@@ -307,6 +314,7 @@ export interface DashboardAuditEntry {
 
 export type { DiscordLocale } from './runtime/localization'
 export type { ActivityLogEntry, DiscordClient, DiscordClientError } from './runtime/server/utils/client'
+export type DiscordHealth = ReturnType<DiscordClient['getHealth']>
 export type { ContextMenuDefinition } from './runtime/server/utils/defineContextMenu'
 export type { DiscordI18nConfig } from './runtime/server/utils/defineDiscordI18n'
 export type { ListenerDefinition } from './runtime/server/utils/defineListener'

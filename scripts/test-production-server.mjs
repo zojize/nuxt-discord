@@ -3,7 +3,7 @@ import { Buffer } from 'node:buffer'
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,7 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
 import { signInDashboard } from '../test/fixtures/production/dashboard-login.mjs'
-import { testGatewayResume } from './test-gateway-resume.mjs'
+import { checkProbes, testGatewayResume } from './test-gateway-resume.mjs'
 
 const consumer = process.argv[2]
 const source = fileURLToPath(new URL('../test/fixtures/production/', import.meta.url))
@@ -31,16 +31,26 @@ delete env.FIXTURE_DISCORD_API
 delete env.FIXTURE_HOSTED_DASHBOARD
 delete env.DISCORD_DASHBOARD_PASSWORD_SHA256
 delete env.DISCORD_DASHBOARD_ORIGIN
+delete env.NUXT_DISCORD_GATEWAY_TIMEOUT
+delete env.NUXT_DISCORD_SYNC
+delete env.NUXT_DISCORD_AUTO_START
 
 try {
   cpSync(source, app, { recursive: true })
   writeFileSync(join(app, 'app.vue'), '<template><NuxtPage /></template>')
   buildServer(deployment, env)
+  assert.equal(existsSync(join(deployment, 'public/__discord-health')), false)
   assert.deepEqual(JSON.parse(readFileSync(join(deployment, 'public/build-check'), 'utf8')), {
     prerender: true,
     discordInitialized: false,
   })
   await checkServer('ready')
+  // Take the original volume offline. Only the restored working directory has data.
+  const snapshot = join(deployment, 'snapshot')
+  renameSync(join(deployment, 'persistent-data'), snapshot)
+  cpSync(snapshot, join(deployment, 'restore/persistent-data'), { recursive: true })
+  await checkServer('restored')
+  console.log('Restored application data and Discord registration history in a fresh worker.')
   await checkServer('reference-only')
   await checkServer('missing')
   await checkServer('rejected')
@@ -98,8 +108,11 @@ async function checkServer(mode, hosted, privateDashboard = false) {
     runtimeEnv.NUXT_DISCORD_AUTO_START = 'false'
   else if (mode !== 'missing')
     Object.assign(runtimeEnv, { DISCORD_TOKEN: 'fixture-only', DISCORD_CLIENT_ID: '100000000000000001' })
-  const child = spawn(process.execPath, ['--import', join(source, 'transport.mjs'), 'server/index.mjs'], {
-    cwd: hosted ?? deployment,
+  if (mode === 'restored')
+    runtimeEnv.NUXT_DISCORD_SYNC = 'false'
+  const entry = join(hosted ?? deployment, 'server/index.mjs')
+  const child = spawn(process.execPath, ['--import', join(source, 'transport.mjs'), entry], {
+    cwd: mode === 'restored' ? join(deployment, 'restore') : hosted ?? deployment,
     env: runtimeEnv,
     stdio: ['ignore', 'pipe', 'pipe'],
   })
@@ -109,8 +122,12 @@ async function checkServer(mode, hosted, privateDashboard = false) {
   const closed = once(child, 'close')
   const timeout = setTimeout(() => child.kill('SIGKILL'), 15000)
   try {
-    if (mode === 'ready' || mode === 'reference-only') {
-      const readyMarkers = mode === 'ready' ? ['fixture reply pong', 'Listening on '] : ['Listening on ']
+    if (mode === 'ready' || mode === 'restored' || mode === 'reference-only') {
+      const readyMarkers = ['Listening on ']
+      if (mode === 'ready')
+        readyMarkers.push('fixture reply pong')
+      if (mode === 'restored')
+        readyMarkers.push('fixture restored')
       while (!readyMarkers.every(marker => log.includes(marker))) {
         if (child.exitCode !== null || child.signalCode)
           assert.fail(log)
@@ -118,6 +135,13 @@ async function checkServer(mode, hosted, privateDashboard = false) {
       }
       const url = log.match(/Listening on (http:\/\/\S+)/)?.[1]
       assert.ok(url, log)
+      if (mode === 'restored') {
+        assert.match(log, /fixture restored pong/)
+        assert.match(log, /fixture read \/applications\/100000000000000001\/commands/)
+        assert.doesNotMatch(log, /fixture reply|fixture write/)
+      }
+      if (!privateDashboard)
+        await checkProbes(url, mode !== 'reference-only')
       if (privateDashboard) {
         await checkPrivateDashboard(url)
       }
@@ -136,12 +160,14 @@ async function checkServer(mode, hosted, privateDashboard = false) {
         assert.deepEqual(await built.json(), { prerender: true, discordInitialized: false })
         const catalog = await fetch(new URL('/api/discord/catalog', url))
         assert.ok(catalog.status === 404 || !catalog.headers.get('content-type')?.includes('json'))
+        const details = await fetch(new URL('/api/discord/health', url))
+        assert.equal(details.status, 404)
       }
       child.kill('SIGTERM')
       assert.deepEqual(await closed, [0, null], log)
       if (hosted && !privateDashboard)
         checkAudit(log)
-      if (mode === 'ready')
+      if (mode !== 'reference-only')
         assert.match(log, /fixture gateway closed/)
       else
         assert.doesNotMatch(log, /Failed to initialize Discord client|fixture reply pong/)
@@ -163,6 +189,8 @@ async function checkServer(mode, hosted, privateDashboard = false) {
 }
 
 async function checkPrivateDashboard(url) {
+  for (const path of ['/__discord-health/live', '/__discord-health/ready'])
+    assert.equal((await fetch(new URL(path, url))).status, 401, 'probes are disabled by default')
   const page = await fetch(new URL('/commands?locale=ja', url))
   assert.equal(page.status, 200)
   const html = await page.text()
@@ -244,6 +272,9 @@ async function checkDashboard(url) {
   const loginPath = (await guest.text()).match(/<a [^>]*href="([^"]+)"[^>]*>Sign in with Discord<\/a>/)?.[1]
   assert.equal(loginPath, '/__discord-auth/login?view=commands')
   assert.equal((await get('/__discord-auth/session')).status, 401)
+  for (const path of ['/api/discord/health', '/__discord-health/ready/', '/__discord-health/live/stats'])
+    assert.equal((await get(path)).status, 401, path)
+  assert.equal((await post('/__discord-health/live', '')).status, 401)
   const obsolete = `Basic ${Buffer.from('admin:fixture-only').toString('base64')}`
   assert.equal((await get('/api/discord/activity', { authorization: obsolete })).status, 401)
 
@@ -270,6 +301,17 @@ async function checkDashboard(url) {
   assert.equal((await post('/api/settings', owner)).status, 400)
 
   const reader = await signInDashboard(url, 'reader')
+  const details = await get('/api/discord/health', { cookie: reader })
+  assert.equal(details.status, 200)
+  assert.match(details.headers.get('cache-control'), /no-store/)
+  const health = await details.json()
+  assert.equal(health.ready, true)
+  assert.equal(health.gateway.reconnects, 0)
+  assert.ok(health.gateway.lastReadyAt > 0)
+  const { lastSuccessAt, ...counters } = health.interactions
+  assert.ok(lastSuccessAt > 0)
+  assert.deepEqual(counters, { active: 0, succeeded: 1, failed: 0, denied: 0, timedOut: 0, lastFailureAt: null }, 'dashboard simulations should not affect production counters')
+  assert.doesNotMatch(JSON.stringify(health), /fixture|ping|private-command-text/)
   assert.deepEqual(await (await get('/__discord-auth/session', { cookie: reader })).json(), { access: 'read' })
   assert.equal((await get('/api/discord/activity', { cookie: reader })).status, 200)
   assert.equal((await post(run, reader)).status, 403)
@@ -278,6 +320,7 @@ async function checkDashboard(url) {
   assert.equal((await post('/api/settings', reader)).status, 403)
 
   const outsider = await signInDashboard(url, 'outsider', loginPath, commandsPath)
+  assert.equal((await get('/api/discord/health', { cookie: outsider })).status, 403)
   const denied = await get(commandsPath, { cookie: outsider, accept: 'text/html' })
   assert.equal(denied.status, 403)
   assert.match(await denied.text(), /<form method="post" action="\/__discord-auth\/logout">/)

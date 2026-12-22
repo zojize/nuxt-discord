@@ -2,7 +2,7 @@ import type { ChatInputCommandInteraction, InteractionCallbackResponse, Interact
 import type { SlashCommandRuntime } from '../src/types'
 import { EventEmitter } from 'node:events'
 import { ApplicationCommandOptionType, Client, Events, MessageFlags, REST } from 'discord.js'
-import { useNitroApp } from 'nitropack/runtime'
+import { useNitroApp, useRuntimeConfig } from 'nitropack/runtime'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { CommandRegistration } from '../src/runtime/registration'
@@ -18,6 +18,7 @@ vi.mock('discord.js', async (importOriginal) => {
   const emitter = new EventEmitter()
   // Add spy methods that DiscordClient calls
   ;(emitter as any).login = vi.fn(() => Promise.resolve('token'))
+  ;(emitter as any).isReady = () => true
   // Wrap .on so it's a spy but still registers listeners
   const originalOn = emitter.on.bind(emitter)
   ;(emitter as any).on = vi.fn((event: string, listener: (...args: any[]) => void) => originalOn(event, listener))
@@ -592,6 +593,39 @@ describe('client', () => {
     expect(result).toMatchObject({ status: 'error', detail: 'failed' })
     expect(calls).not.toHaveBeenCalled()
     expect(bot.getActivityLog()).toHaveLength(3)
+    expect(bot.getHealth().interactions).toEqual({
+      active: 0,
+      succeeded: 1,
+      failed: 1,
+      denied: 1,
+      timedOut: 0,
+      lastSuccessAt: expect.any(Number),
+      lastFailureAt: expect.any(Number),
+    })
+  })
+
+  it('counts an expired dispatch once and never counts normal reactive cleanup as a timeout', async () => {
+    vi.useFakeTimers()
+    try {
+      const config = useRuntimeConfig()
+      vi.mocked(useRuntimeConfig).mockReturnValueOnce({ ...config, discord: { ...config.discord, interactionTimeout: 500 } })
+      const bot = new DiscordClient()
+      bot.addSlashCommand({ ...ping, execute: () => ref('done') })
+      await bot.dispatchInteraction(mockChatInputCommandInteraction('ping').interaction)
+      const pending = Promise.withResolvers<string>()
+      bot.addSlashCommand({ ...ping, execute: () => pending.promise })
+      const slow = bot.dispatchInteraction(mockChatInputCommandInteraction('ping').interaction)
+      await vi.advanceTimersByTimeAsync(501)
+      const atDeadline = bot.getHealth().interactions
+      expect(atDeadline).toMatchObject({ active: 0, timedOut: 1, succeeded: 1, failed: 0 })
+      pending.resolve('late')
+      expect((await slow).status).toBe('error')
+      expect(bot.getActivityLog().at(-1)?.status).toBe('error')
+      expect(bot.getHealth().interactions).toEqual(atDeadline)
+    }
+    finally {
+      vi.useRealTimers()
+    }
   })
 
   it('should dynamically load command via load()', async () => {

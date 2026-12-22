@@ -55,6 +55,8 @@ DISCORD_CLIENT_ID=your_application_id
 
 For production, deploy the whole `.output` directory to one always-on Node process. Set `DISCORD_TOKEN` and `DISCORD_CLIENT_ID` in the service environment and run `node .output/server/index.mjs`. For a local production run, use `node --env-file=.env .output/server/index.mjs`. [Deployment guide](https://zojize.github.io/nuxt-discord/installation/#deployment)
 
+Set `discord.health: true` to [check gateway readiness](https://zojize.github.io/nuxt-discord/installation/#check-a-deployment) before accepting a deployment. Keep the [registration history and bot data](https://zojize.github.io/nuxt-discord/installation/#back-up-and-restore) on persistent storage outside the release directory.
+
 ## Creating Commands
 
 Create files in `discord/commands/`:
