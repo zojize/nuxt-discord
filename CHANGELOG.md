@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.4.0
+
+[Compare changes](https://github.com/zojize/nuxt-discord/compare/v0.3.0...v0.4.0)
+
+### Production monitoring
+
+- Set `discord.health: true` before building to serve `/__discord-health/live` and `/__discord-health/ready`. Both probes return only an `ok` flag and accept unauthenticated requests. Keep them on your internal network. [Check a deployment](https://zojize.github.io/nuxt-discord/installation/#check-a-deployment)
+- Inspect gateway outages, reconnects and interaction results with `useDiscordClient().getHealth()` or the signed-in dashboard endpoint `GET /api/discord/health`. Counters reset on restart.
+
+### Upgrading from v0.3.0
+
+- Run production bots with a process supervisor. With automatic startup enabled, failed logins and unrecoverable gateway errors now exit with code 1. Set `discord.gatewayTimeout` in milliseconds to bound a stalled login or reconnect. The timeout and probes are off by default. [Gateway recovery](https://zojize.github.io/nuxt-discord/installation/#gateway-recovery)
+- Back up Nitro’s data storage alongside your application data. [Backup and restore guide](https://zojize.github.io/nuxt-discord/installation/#back-up-and-restore)
+
 ## v0.3.0
 
 [Compare changes](https://github.com/zojize/nuxt-discord/compare/v0.2.1...v0.3.0)
